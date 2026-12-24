@@ -48,8 +48,10 @@ local function runOwner()
     local mimicOn, emoteSig, emoteMsg = false, "", "kapali"
     local hideLocks = false
     local flingOn, flingForce, flingHeavy = false, 99999, 100
+    local flingMethod = "iy" -- "iy" veya "old"
     local aimbotOn = false
-    local pilotFeatureEnabled, piloting = false, false
+    local noFallOn = false
+    local pilotFeatureEnabled, piloting = true, false
     local carryOn = false
     local fastJoinOn = false
     local attackModeOn, attackActive = false, false
@@ -58,6 +60,36 @@ local function runOwner()
     local resetPulse = 0
     local settingsOpen = false
     local invCollapsed = false
+
+    -- No Fall Damage (Aç / Kapa)
+    local noFallConn, noFallCharConn = nil, nil
+    local function attachNoFall(char)
+        if noFallConn then noFallConn:Disconnect() noFallConn = nil end
+        if not noFallOn or not char then return end
+        local root = char:WaitForChild("HumanoidRootPart", 5)
+        if not root or not noFallOn then return end
+        noFallConn = RS.Heartbeat:Connect(function()
+            if not noFallOn or not root or not root.Parent then
+                if noFallConn then noFallConn:Disconnect() noFallConn = nil end
+                return
+            end
+            local prevVel = root.AssemblyLinearVelocity
+            root.AssemblyLinearVelocity = Vector3.zero
+            RS.RenderStepped:Wait()
+            if root and root.Parent then
+                root.AssemblyLinearVelocity = prevVel
+            end
+        end)
+    end
+    local function setNoFall(state)
+        noFallOn = state
+        if noFallConn then noFallConn:Disconnect() noFallConn = nil end
+        if noFallCharConn then noFallCharConn:Disconnect() noFallCharConn = nil end
+        if noFallOn then
+            attachNoFall(lp.Character)
+            noFallCharConn = lp.CharacterAdded:Connect(attachNoFall)
+        end
+    end
 
     local lastJumpPulse = 0
     local lastJumpSeen = false
@@ -102,7 +134,7 @@ local function runOwner()
     local pilotJumpPulse = 0
     local lastPilotJumpState = false
     local pilotAnchorCF = nil
-    local function isPilotActive() return standOn and pilotFeatureEnabled and piloting end
+    local function isPilotActive() return standOn and piloting end
 
     local function getPilotCtrl()
         if not isPilotActive() then return false end
@@ -160,7 +192,7 @@ local function runOwner()
             if atkOn then atkPulse = (atkPulse + 1) % 1000000 end
             local punchActive = tick() < punchWindowUntil
             local key = c .. "#" .. (e and e.seq or "off")
-                .. "#" .. tostring(flingOn) .. "," .. tostring(flingForce) .. "," .. tostring(flingHeavy) .. "," .. tostring(aimbotOn) .. "," .. tostring(punchActive)
+                .. "#" .. tostring(flingOn) .. "," .. tostring(flingForce) .. "," .. tostring(flingHeavy) .. "," .. tostring(aimbotOn) .. "," .. tostring(punchActive) .. "," .. flingMethod
                 .. "#" .. tostring(pFlag) .. "#" .. tostring(crFlag)
                 .. "#" .. (pc and (pc.mx .. "," .. pc.mz .. "," .. pc.lx .. "," .. pc.lz .. "," .. pc.jp) or "0")
                 .. "#" .. jumpId .. "#" .. tostring(resetPulse) .. "#" .. eqTool .. "#" .. tostring(atkOn) .. "#" .. tostring(atkPulse)
@@ -171,7 +203,7 @@ local function runOwner()
                     Headers = {["Content-Type"] = "application/json"},
                     Body = HS:JSONEncode({
                         c = c, e = e or false,
-                        f = {on = flingOn, pw = flingForce, hv = flingHeavy, ab = aimbotOn, pa = punchActive},
+                        f = {on = flingOn, pw = flingForce, hv = flingHeavy, ab = aimbotOn, pa = punchActive, fm = flingMethod},
                         pl = pFlag, cr = crFlag, pc = pc, j = jumpId, rst = resetPulse,
                         eq = eqTool, ak = atkOn, ap = atkPulse,
                         n = math.floor(tick() * 1000),
@@ -187,6 +219,7 @@ local function runOwner()
             end
             task.wait(0.05)
         end
+        setNoFall(false)
     end)
 
     local FILE = "StandUI_pos.json"
@@ -290,23 +323,22 @@ local function runOwner()
     local gearBtn = mk(g1, "⚙", UDim2.new(0, 40, 1, 0), UDim2.new(0, 152, 0, 0))
     gearBtn.BackgroundColor3 = Color3.fromRGB(30, 100, 220)
 
-    local pilotBtn = mk(gui, "Pilot", UDim2.new(0, 104, 0, 42), getPos("pilot", UDim2.new(1, -120, 0.5, 180)))
-    pilotBtn.Visible = false
-    pilotBtn.ZIndex = 20
-
-    local carryBtn = mk(gui, "Carry", UDim2.new(0, 104, 0, 42), getPos("carry", UDim2.new(1, -120, 0.5, 228)))
-    carryBtn.Visible = false
-    carryBtn.ZIndex = 20
-
     local defs = {
-        {"barrage", "Barrage", -70}, {"kick", "Kick Barrage", -20},
-        {"block", "Block", 30}, {"punch", "Heavy Punch", 80},
+        {"barrage", "Barrage", -70},
+        {"kick", "Kick Barrage", -20},
+        {"block", "Block", 30},
+        {"punch", "Heavy Punch", 80},
         {"emote", "Emote", 130},
+        {"pilot", "Pilot", 180},
+        {"carry", "Carry", 230},
     }
     local btns, grp = {}, {}
     for _, d in ipairs(defs) do
         local b = mk(gui, d[2], UDim2.new(0, 104, 0, 42), getPos(d[1], UDim2.new(1, -120, 0.5, d[3])))
-        b.Visible = false btns[d[1]] = b grp[#grp + 1] = b
+        b.Visible = false
+        b.ZIndex = 12
+        btns[d[1]] = b
+        grp[#grp + 1] = b
     end
     local lockGroup = mk(gui, "🔓", UDim2.new(0, 46, 0, 42), getPos("lockgrp", UDim2.new(1, -176, 0.5, -70)))
     lockGroup.Visible = false
@@ -345,7 +377,7 @@ local function runOwner()
 
     local settingsFrame = Instance.new("Frame")
     settingsFrame.BackgroundColor3, settingsFrame.BackgroundTransparency = Color3.fromRGB(20, 20, 24), 0.1
-    settingsFrame.Size, settingsFrame.Position = UDim2.new(0, 290, 0, 290), getPos("settings", UDim2.new(1, -305, 0.5, -145))
+    settingsFrame.Size, settingsFrame.Position = UDim2.new(0, 290, 0, 300), getPos("settings", UDim2.new(1, -305, 0.5, -150))
     settingsFrame.Visible, settingsFrame.ClipsDescendants, settingsFrame.ZIndex, settingsFrame.Parent = false, true, 15, gui
     Instance.new("UICorner", settingsFrame).CornerRadius = UDim.new(0, 8)
     local sTitle = mk2(settingsFrame, "⚙ Ayarlar (surukle / kaydir)", UDim2.new(1, -10, 0, 30), UDim2.new(0, 5, 0, 5), Color3.fromRGB(40, 40, 48))
@@ -354,15 +386,17 @@ local function runOwner()
     scroll.Size, scroll.Position = UDim2.new(1, -8, 1, -42), UDim2.new(0, 4, 0, 38)
     scroll.BackgroundTransparency, scroll.BorderSizePixel = 1, 0
     scroll.ScrollBarThickness, scroll.ScrollingDirection = 5, Enum.ScrollingDirection.Y
-    scroll.CanvasSize, scroll.Parent = UDim2.new(0, 0, 0, 515), settingsFrame
+    scroll.CanvasSize, scroll.Parent = UDim2.new(0, 0, 0, 585), settingsFrame
 
-    local hideLocksBtn = mk2(scroll, "KAPALI", UDim2.new(0, 90, 0, 26), UDim2.new(1, -98, 0, 4))
+    local hideLocksBtn = mk2(scroll, "GORUNUR", UDim2.new(0, 90, 0, 26), UDim2.new(1, -98, 0, 4))
     label(scroll, "Kilit tuslarini gizle", 8)
     label(scroll, "— FLING & AIMBOT —", 40)
     local flingToggleBtn = mk2(scroll, "KAPALI", UDim2.new(0, 90, 0, 26), UDim2.new(1, -98, 0, 64))
     label(scroll, "Fling", 68)
-    local aimbotToggleBtn = mk2(scroll, "KAPALI", UDim2.new(0, 90, 0, 26), UDim2.new(1, -98, 0, 96))
-    label(scroll, "Aimbot (hedefe yapis)", 100)
+    local flingModeBtn = mk2(scroll, "IY FLING", UDim2.new(0, 100, 0, 26), UDim2.new(1, -108, 0, 96), Color3.fromRGB(0, 110, 160))
+    label(scroll, "Fling Modu", 100)
+    local aimbotToggleBtn = mk2(scroll, "KAPALI", UDim2.new(0, 90, 0, 26), UDim2.new(1, -98, 0, 128))
+    label(scroll, "Aimbot (hedefe yapis)", 132)
 
     local function numberRow(y, text, getVal, setVal, step, fmt)
         label(scroll, text, y)
@@ -385,22 +419,22 @@ local function runOwner()
         return show
     end
 
-    local showForce = numberRow(132, "Fling Gucu (Force)", function() return flingForce end, function(v) flingForce = math.max(1000, v) end, 10000, function(v) return tostring(math.floor(v)) end)
-    local showHeavy = numberRow(187, "HEAVY (yogunluk)", function() return flingHeavy end, function(v) flingHeavy = math.max(1, v) end, 50, function(v) return tostring(math.floor(v)) end)
+    local showForce = numberRow(164, "Fling Gucu (Force)", function() return flingForce end, function(v) flingForce = math.max(1000, v) end, 10000, function(v) return tostring(math.floor(v)) end)
+    local showHeavy = numberRow(219, "HEAVY (yogunluk)", function() return flingHeavy end, function(v) flingHeavy = math.max(1, v) end, 50, function(v) return tostring(math.floor(v)) end)
 
-    label(scroll, "— PILOT & SUNUCU —", 242)
-    local pilotToggleBtn = mk2(scroll, "KAPALI", UDim2.new(0, 90, 0, 26), UDim2.new(1, -98, 0, 266))
-    label(scroll, "Pilot Mode", 270)
+    label(scroll, "— KARAKTER & SUNUCU —", 274)
+    local noFallBtn = mk2(scroll, "KAPALI", UDim2.new(0, 90, 0, 26), UDim2.new(1, -98, 0, 298))
+    label(scroll, "No Fall Damage", 302)
 
-    local fastJoinBtn = mk2(scroll, "KAPALI", UDim2.new(0, 90, 0, 26), UDim2.new(1, -98, 0, 300))
-    label(scroll, "Hizli Sunucu (0.1s)", 304)
+    local fastJoinBtn = mk2(scroll, "KAPALI", UDim2.new(0, 90, 0, 26), UDim2.new(1, -98, 0, 332))
+    label(scroll, "Hizli Sunucu (0.1s)", 336)
 
-    label(scroll, "— ATTACK MODE —", 338)
-    local attackModeBtn = mk2(scroll, "KAPALI", UDim2.new(0, 90, 0, 26), UDim2.new(1, -98, 0, 362))
-    label(scroll, "Attack Mode", 366)
+    label(scroll, "— ATTACK MODE —", 370)
+    local attackModeBtn = mk2(scroll, "KAPALI", UDim2.new(0, 90, 0, 26), UDim2.new(1, -98, 0, 394))
+    label(scroll, "Attack Mode", 398)
 
-    local jumpBtn = mk2(scroll, "Jump", UDim2.new(1, -20, 0, 36), UDim2.new(0, 10, 0, 408), Color3.fromRGB(0, 120, 170))
-    local resetBtn = mk2(scroll, "Reset (Yan Hesap)", UDim2.new(1, -20, 0, 36), UDim2.new(0, 10, 0, 452), Color3.fromRGB(185, 45, 45))
+    local jumpBtn = mk2(scroll, "Jump", UDim2.new(1, -20, 0, 36), UDim2.new(0, 10, 0, 440), Color3.fromRGB(0, 120, 170))
+    local resetBtn = mk2(scroll, "Reset (Yan Hesap)", UDim2.new(1, -20, 0, 36), UDim2.new(0, 10, 0, 484), Color3.fromRGB(185, 45, 45))
 
     local function findAltHumanoid()
         local altPlr = Players:FindFirstChild(ALT)
@@ -479,9 +513,9 @@ local function runOwner()
         else
             l3 = "Yan hesap: YOK (yan scripti calistir)"
         end
-        local l4 = "Stand: " .. (standOn and "ACIK" or "KAPALI") .. " | mod: " .. mode .. " | oto-baslat: " .. (canAuto and "VAR" or "YOK")
-        local l5 = "Taklit: " .. emoteMsg .. " | Carry: " .. (carryOn and "ACIK" or "kapali") .. " | Atk: " .. (attackActive and "ACIK" or "kapali")
-        local l6 = "Fling: " .. (flingOn and "ACIK" or "kapali") .. " | Aimbot: " .. (aimbotOn and "ACIK" or "kapali")
+        local l4 = "Stand: " .. (standOn and "ACIK" or "KAPALI") .. " | mod: " .. mode .. " | NoFall: " .. (noFallOn and "ACIK" or "kapali")
+        local l5 = "Taklit: " .. emoteMsg .. " | Pilot: " .. (piloting and "ACIK" or "kapali") .. " | Carry: " .. (carryOn and "ACIK" or "kapali")
+        local l6 = "Fling: " .. (flingOn and ("ACIK (" .. flingMethod .. ")") or "kapali") .. " | Aimbot: " .. (aimbotOn and "ACIK" or "kapali")
         return l1 .. "\n" .. l2 .. "\n" .. l3 .. "\n" .. l4 .. "\n" .. l5 .. "\n" .. l6
     end
 
@@ -492,10 +526,11 @@ local function runOwner()
         hideLocksBtn.BackgroundColor3 = hideLocks and ON_COLOR or OFF_COLOR
         flingToggleBtn.Text = flingOn and "ACIK" or "KAPALI"
         flingToggleBtn.BackgroundColor3 = flingOn and ON_COLOR or OFF_COLOR
+        flingModeBtn.Text = (flingMethod == "iy") and "IY FLING" or "OLD METHOD"
         aimbotToggleBtn.Text = aimbotOn and "ACIK" or "KAPALI"
         aimbotToggleBtn.BackgroundColor3 = aimbotOn and ON_COLOR or OFF_COLOR
-        pilotToggleBtn.Text = pilotFeatureEnabled and "ACIK" or "KAPALI"
-        pilotToggleBtn.BackgroundColor3 = pilotFeatureEnabled and ON_COLOR or OFF_COLOR
+        noFallBtn.Text = noFallOn and "ACIK" or "KAPALI"
+        noFallBtn.BackgroundColor3 = noFallOn and ON_COLOR or OFF_COLOR
         fastJoinBtn.Text = fastJoinOn and "ACIK" or "KAPALI"
         fastJoinBtn.BackgroundColor3 = fastJoinOn and ON_COLOR or OFF_COLOR
         attackModeBtn.Text = attackModeOn and "ACIK" or "KAPALI"
@@ -512,10 +547,6 @@ local function runOwner()
         lockGroup.Text = lockedGroup and "🔒" or "🔓"
         for _, b in ipairs(grp) do b.Visible = standOn end
         btns.kick.Visible = standOn and not altIsR6()
-        pilotBtn.Visible = standOn and pilotFeatureEnabled
-        pilotBtn.BackgroundColor3 = piloting and ON_COLOR or OFF_COLOR
-        carryBtn.Visible = standOn
-        carryBtn.BackgroundColor3 = carryOn and ON_COLOR or OFF_COLOR
         lockGroup.Visible = standOn and not hideLocks
         atkDock.Visible = standOn and attackModeOn
         attackBtn.BackgroundColor3 = attackActive and ON_COLOR or OFF_COLOR
@@ -524,6 +555,8 @@ local function runOwner()
         invBox.Size = invCollapsed and UDim2.new(1, 0, 0, 36) or UDim2.new(1, 0, 0, 194)
         for k, b in pairs(btns) do
             if k == "emote" then b.BackgroundColor3 = mimicOn and ON_COLOR or OFF_COLOR
+            elseif k == "pilot" then b.BackgroundColor3 = piloting and ON_COLOR or OFF_COLOR
+            elseif k == "carry" then b.BackgroundColor3 = carryOn and ON_COLOR or OFF_COLOR
             elseif k ~= "punch" then b.BackgroundColor3 = (mode == k) and ON_COLOR or OFF_COLOR end
         end
         updateCameraFocus()
@@ -550,28 +583,13 @@ local function runOwner()
     makeDraggable(sTitle, settingsFrame, "settings", function() return false end, function() end)
     bindTap(hideLocksBtn, function() hideLocks = not hideLocks refresh() end)
     bindTap(flingToggleBtn, function() flingOn = not flingOn sent = nil refresh() end)
+    bindTap(flingModeBtn, function()
+        flingMethod = (flingMethod == "iy") and "old" or "iy"
+        sent = nil
+        refresh()
+    end)
     bindTap(aimbotToggleBtn, function() aimbotOn = not aimbotOn sent = nil refresh() end)
-    bindTap(pilotToggleBtn, function()
-        pilotFeatureEnabled = not pilotFeatureEnabled
-        if not pilotFeatureEnabled then piloting = false end
-        sent = nil
-        refresh()
-    end)
-    makeDraggable(pilotBtn, pilotBtn, "pilot", isGroupLocked, function()
-        if not (standOn and pilotFeatureEnabled) then return end
-        piloting = not piloting
-        if piloting then carryOn = false end
-        pilotAnchorCF = nil
-        sent = nil
-        refresh()
-    end)
-    makeDraggable(carryBtn, carryBtn, "carry", isGroupLocked, function()
-        if not standOn then return end
-        carryOn = not carryOn
-        if carryOn then piloting = false end
-        sent = nil
-        refresh()
-    end)
+    bindTap(noFallBtn, function() setNoFall(not noFallOn) refresh() end)
     bindTap(fastJoinBtn, function() fastJoinOn = not fastJoinOn refresh() end)
     bindTap(attackModeBtn, function()
         attackModeOn = not attackModeOn
@@ -596,6 +614,21 @@ local function runOwner()
         sent = nil btns.punch.BackgroundColor3 = ON_COLOR task.delay(0.3, refresh)
     end)
     makeDraggable(btns.emote, btns.emote, "emote", isGroupLocked, function() toggleMimic() refresh() end)
+    makeDraggable(btns.pilot, btns.pilot, "pilot", isGroupLocked, function()
+        if not standOn then return end
+        piloting = not piloting
+        if piloting then carryOn = false end
+        pilotAnchorCF = nil
+        sent = nil
+        refresh()
+    end)
+    makeDraggable(btns.carry, btns.carry, "carry", isGroupLocked, function()
+        if not standOn then return end
+        carryOn = not carryOn
+        if carryOn then piloting = false end
+        sent = nil
+        refresh()
+    end)
     makeDraggable(lockGroup, lockGroup, "lockgrp", isGroupLocked, function() lockedGroup = not lockedGroup refresh() end)
 
     task.spawn(function() while alive() do task.wait(0.5) refresh() end end)
@@ -653,6 +686,53 @@ local function runAlt()
         if q and writefile then q('loadstring(readfile("stand_unified.lua"))()') end
     end)
 
+    -- En küçük oyunculu sunucuya ışınlanma (OWNER çıkınca)
+    local lastHop = 0
+    local function hopToSmallestServer()
+        if tick() - lastHop < 15 then return end
+        lastHop = tick()
+        local url = "https://games.roblox.com/v1/games/" .. tostring(game.PlaceId) .. "/servers/Public?sortOrder=Asc&limit=100"
+        local ok, res = pcall(function()
+            return game:HttpGet(url)
+        end)
+        if not ok or type(res) ~= "string" then return end
+        local ok2, data = pcall(HS.JSONDecode, HS, res)
+        if not ok2 or type(data) ~= "table" or type(data.data) ~= "table" then return end
+        local bestId, bestCount = nil, math.huge
+        for _, srv in ipairs(data.data) do
+            if type(srv) == "table" and srv.id and srv.id ~= game.JobId then
+                local playing = tonumber(srv.playing) or 0
+                local maxP = tonumber(srv.maxPlayers) or 0
+                if playing < maxP and playing < bestCount then
+                    bestCount = playing
+                    bestId = srv.id
+                end
+            end
+        end
+        if bestId then
+            pcall(function() TS:TeleportToPlaceInstance(game.PlaceId, bestId, lp) end)
+        end
+    end
+
+    local ownerWasHere = (Players:FindFirstChild(OWNER) ~= nil)
+    local ownerLeftAt = nil
+    Players.PlayerAdded:Connect(function(p)
+        if p.Name == OWNER then
+            ownerWasHere = true
+            ownerLeftAt = nil
+        end
+    end)
+    Players.PlayerRemoving:Connect(function(p)
+        if p.Name == OWNER then
+            ownerLeftAt = tick()
+            task.delay(4, function()
+                if alive() and not Players:FindFirstChild(OWNER) then
+                    hopToSmallestServer()
+                end
+            end)
+        end
+    end)
+
     local IDS = {
         R15 = {barrage = 79580534974296, kick = 107652660092239, idle = 98353973763565, punch = 129850328316768, block = 118877657964595},
         R6 = {barrage = 126753849, idle = 126753849, punch = 204062532, block = 33169583},
@@ -668,6 +748,7 @@ local function runAlt()
     local lastPunch, lastN, lastC, lastReset = nil, -1, nil, nil
     local emoteNote = ""
     local flingOn, flingForce, flingHeavy, aimbotOn, punchActiveCmd = false, 99999, 100, false, false
+    local flingMethod = "iy"
     local piloting, carryOn, pilotCtrl, lastPilotJumpPulse = false, false, nil, nil
     local equippedName, attackActive, lastAtkPulse = "", false, nil
 
@@ -894,7 +975,9 @@ local function runAlt()
             pcall(function() hum:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, false) end)
             pcall(function() hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false) end)
         end
-        applyDensity() addThrust()
+        if flingMethod == "iy" then
+            applyDensity() addThrust()
+        end
         if not noclipConn then
             noclipConn = RS.Stepped:Connect(function()
                 local c = lp.Character if not c then return end
@@ -970,7 +1053,14 @@ local function runAlt()
         if owner and owner.Character then ensureNoCollisionBetween(mc, owner.Character) end
         if isFlingWindowActive() then
             startFling()
-            if thrust and thrust.Parent then thrust.Force = Vector3.new(flingForce, 0, flingForce) thrust.Location = m.Position end
+            if flingMethod == "iy" then
+                if not thrust then addThrust() end
+                if thrust and thrust.Parent then thrust.Force = Vector3.new(flingForce, 0, flingForce) thrust.Location = m.Position end
+            else
+                removeThrust()
+                m.AssemblyAngularVelocity = Vector3.new(0, flingForce, 0)
+                m.AssemblyLinearVelocity = Vector3.new(flingForce * 0.1, 0, flingForce * 0.1)
+            end
         else stopFling() end
         if piloting then applyPilotFreedom(hum, m) return end
         local o = owner and owner.Character and owner.Character:FindFirstChild("HumanoidRootPart")
@@ -1023,8 +1113,12 @@ local function runAlt()
     end
     local function applyFling(f)
         if type(f) == "table" then
-            flingOn = f.on and true or false flingForce = tonumber(f.pw) or flingForce
-            flingHeavy = tonumber(f.hv) or flingHeavy aimbotOn = f.ab and true or false punchActiveCmd = f.pa and true or false
+            flingOn = f.on and true or false
+            flingForce = tonumber(f.pw) or flingForce
+            flingHeavy = tonumber(f.hv) or flingHeavy
+            aimbotOn = f.ab and true or false
+            punchActiveCmd = f.pa and true or false
+            if f.fm == "old" or f.fm == "iy" then flingMethod = f.fm end
         end
     end
     local function applyPilot(pl, cr, pc)
