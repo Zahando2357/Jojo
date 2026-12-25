@@ -6,7 +6,7 @@ repeat task.wait() until Players.LocalPlayer
 local lp = Players.LocalPlayer
 local OWNER = "Sametreyiz_W0W"
 local ALT = "TheAX660"
-local SCRIPT_VER = "2026.12.25.r5"
+local SCRIPT_VER = "2026.12.25.r6"
 
 local BASE = "https://standout-ac823-default-rtdb.europe-west1.firebasedatabase.app"
 local PATH = "sc_9vK3mQx7LpT2wRz5Nb8Y"
@@ -56,9 +56,9 @@ local function runOwner()
 
     local SPIN_MODES = {
         "null_fall", "low_vel",
-        "cframe_swap", "hip_micro_flip", "yaw_pulse_zero",
-        "lerp_ghost", "sub_step_hold", "axis_invert_tick",
-        "detent_lock", "drift_cancel",
+        "face_owner_lock", "yaw_zero_clamp", "hip_align_front",
+        "vel_brake_face", "cframe_snap_fwd", "gyro_brake_zero",
+        "axis_pin_front", "tick_reset_yaw",
     }
     local spinIdx = 1
 
@@ -363,7 +363,6 @@ local function runOwner()
     local lockGroup = mk(gui, "🔓", UDim2.new(0, 48, 0, 42), getPos("lockgrp", UDim2.new(1, -188, 0.25, 0)))
     lockGroup.Visible, lockGroup.ZIndex = false, 30
 
-    -- Ana kilide bağlı, sürüklenebilir Carry okları + ❄️ dondurma grubu
     local carryCtrlGroup = Instance.new("Frame")
     carryCtrlGroup.BackgroundTransparency = 1
     carryCtrlGroup.Size = UDim2.new(0, 122, 0, 42)
@@ -426,7 +425,7 @@ local function runOwner()
     label(scroll, "Fling", 68)
     local flingModeBtn = mk2(scroll, "IY FLING", UDim2.new(0, 108, 0, 26), UDim2.new(1, -116, 0, 96), Color3.fromRGB(0, 110, 160))
     label(scroll, "Fling Yontemi", 100)
-    local spinModeBtn = mk2(scroll, "NULL_FALL", UDim2.new(0, 146, 0, 26), UDim2.new(1, -154, 0, 128), Color3.fromRGB(90, 55, 175))
+    local spinModeBtn = mk2(scroll, "NULL_FALL", UDim2.new(0, 152, 0, 26), UDim2.new(1, -160, 0, 128), Color3.fromRGB(90, 55, 175))
     label(scroll, "Spin Modu", 132)
 
     local aimbotToggleBtn = mk2(scroll, "KAPALI", UDim2.new(0, 90, 0, 26), UDim2.new(1, -98, 0, 160))
@@ -456,13 +455,13 @@ local function runOwner()
     end
 
     local showAimRange = numberRow(228, "Aimbot Mesafesi (adim)", function() return aimbotRange end, function(v) aimbotRange = math.clamp(v, 1, 50) end, 1, function(v) return tostring(math.floor(v)) end, 0.1)
-    local showForce = numberRow(286, "Fling Gucu (Force)", function() return flingForce end, function(v) flingForce = math.max(1000, v) end, 15000, function(v) return tostring(math.floor(v)) end, 0.04)
+    local showForce = numberRow(286, "Fling Gucu (Force, min 1)", function() return flingForce end, function(v) flingForce = math.max(1, v) end, 50000, function(v) return tostring(math.floor(v)) end, 0.04)
     local showHeavy = numberRow(344, "HEAVY (yogunluk)", function() return flingHeavy end, function(v) flingHeavy = math.max(1, v) end, 50, function(v) return tostring(math.floor(v)) end, 0.05)
 
     label(scroll, "— CARRY AYARLARI —", 404)
     local carryWalkBtn = mk2(scroll, "ACIK", UDim2.new(0, 90, 0, 26), UDim2.new(1, -98, 0, 428))
     label(scroll, "Carry Yurume Modu", 432)
-    local showCarrySpeed = numberRow(464, "Carry Hizi (Speed)", function() return carrySpeed end, function(v) carrySpeed = math.clamp(v, 4, 120) end, 4, function(v) return tostring(math.floor(v)) end, 0.05)
+    local showCarrySpeed = numberRow(464, "Carry Hizi (Speed)", function() return carrySpeed end, function(v) carrySpeed = math.clamp(v, 4, 150) end, 4, function(v) return tostring(math.floor(v)) end, 0.05)
 
     label(scroll, "— KARAKTER & SUNUCU —", 526)
     local noFallBtn = mk2(scroll, "KAPALI", UDim2.new(0, 90, 0, 26), UDim2.new(1, -98, 0, 550))
@@ -752,7 +751,7 @@ local function runAlt()
     local lockedTargetName = nil
     local flingMethod, spinMode = "iy", "null_fall"
     local piloting, carryOn, carryOffsetY, carrySpeed, carryWalkMode, carryFreezeY = false, false, -3.1, 24, true, false
-    local frozenCarryY = nil
+    local frozenCarryCF = nil
     local ownerVel = {vx = 0, vy = 0, vz = 0, ping = 0}
     local pilotCtrl, pilotQueue, lastPilotJumpPulse = nil, {}, nil
     local equippedName, attackActive, lastAtkPulse = "", false, nil
@@ -922,17 +921,17 @@ local function runAlt()
 
     local function flingNearbyUnanchored(originPos)
         local char = lp.Character
-        local impulseMag = math.clamp(flingForce * 0.01, 250, 9500)
+        local impulseMag = math.max(1, flingForce * 0.05)
         for _, obj in ipairs(workspace:GetDescendants()) do
             if obj:IsA("BasePart") and not obj.Anchored and not obj:IsDescendantOf(char) then
                 if not obj.Parent or not obj.Parent:FindFirstChildOfClass("Humanoid") then
                     local dist = (obj.Position - originPos).Magnitude
-                    if dist <= math.max(18, aimbotRange * 4) then
+                    if dist <= math.max(24, aimbotRange * 5) then
                         local dir = (obj.Position - originPos)
                         dir = dir.Magnitude > 0.01 and dir.Unit or Vector3.new(1, 0.5, 0)
                         pcall(function()
-                            obj.AssemblyLinearVelocity = dir * impulseMag + Vector3.new(0, impulseMag * 0.35, 0)
-                            obj.AssemblyAngularVelocity = Vector3.new(0, 120, 0)
+                            obj.AssemblyLinearVelocity = dir * impulseMag + Vector3.new(0, impulseMag * 0.5, 0)
+                            obj.AssemblyAngularVelocity = Vector3.new(0, impulseMag, 0)
                         end)
                     end
                 end
@@ -940,7 +939,7 @@ local function runAlt()
         end
     end
 
-    local origProps, thrust, gyro, noclipConn, flingEngaged = {}, nil, nil, nil, false
+    local origProps, thrust, gyro, angVel, noclipConn, flingEngaged = {}, nil, nil, nil, nil, false
     local savedAutoRotate, spinPhase = nil, 0
     local function getRoot() local c = lp.Character return c and (c:FindFirstChild("HumanoidRootPart") or c:FindFirstChild("Torso")) end
     local function applyDensity()
@@ -958,18 +957,28 @@ local function runAlt()
     local function removeThrust()
         if thrust then thrust:Destroy() thrust = nil end
         if gyro then gyro:Destroy() gyro = nil end
+        if angVel then angVel:Destroy() angVel = nil end
         local r = getRoot()
         if r then
             for _, c in ipairs(r:GetChildren()) do
-                if (c:IsA("BodyThrust") and c.Name == "NDSIYFling") or (c:IsA("BodyGyro") and c.Name == "NDSShiftLockGyro") then c:Destroy() end
+                if (c:IsA("BodyThrust") and c.Name == "NDSIYFling")
+                    or (c:IsA("BodyGyro") and c.Name == "NDSShiftLockGyro")
+                    or (c:IsA("BodyAngularVelocity") and c.Name == "NDSMaxSpin") then
+                    c:Destroy()
+                end
             end
         end
     end
     local function addThrust()
         local r = getRoot() if not r then return end
         removeThrust()
-        thrust = Instance.new("BodyThrust") thrust.Name, thrust.Force, thrust.Location, thrust.Parent = "NDSIYFling", Vector3.new(flingForce, 0, flingForce), r.Position, r
-        gyro = Instance.new("BodyGyro") gyro.Name, gyro.MaxTorque, gyro.P, gyro.D, gyro.CFrame, gyro.Parent = "NDSShiftLockGyro", Vector3.new(0, 1e9, 0), 1e6, 1e4, r.CFrame, r
+        local pwr = math.max(1, flingForce)
+        thrust = Instance.new("BodyThrust")
+        thrust.Name, thrust.Force, thrust.Location, thrust.Parent = "NDSIYFling", Vector3.new(pwr, pwr * 0.5, pwr), r.Position, r
+        angVel = Instance.new("BodyAngularVelocity")
+        angVel.Name, angVel.MaxTorque, angVel.AngularVelocity, angVel.Parent = "NDSMaxSpin", Vector3.new(math.huge, math.huge, math.huge), Vector3.new(0, math.max(50, pwr * 0.01), 0), r
+        gyro = Instance.new("BodyGyro")
+        gyro.Name, gyro.MaxTorque, gyro.P, gyro.D, gyro.CFrame, gyro.Parent = "NDSShiftLockGyro", Vector3.new(0, 1e9, 0), 1e6, 1e4, r.CFrame, r
     end
     local function startFling()
         if flingEngaged then return end flingEngaged = true
@@ -1012,9 +1021,12 @@ local function runAlt()
         if type(frame) == "table" and frame.on then
             local moveVec = Vector3.new(tonumber(frame.mx) or 0, 0, tonumber(frame.mz) or 0)
             if moveVec.Magnitude > 1 then moveVec = moveVec.Unit end
+            local spd = math.max(24, carrySpeed)
             pcall(function()
-                hum.WalkSpeed = math.max(24, carrySpeed)
+                hum.WalkSpeed = spd
                 hum:Move(moveVec, false)
+                local curVel = m.AssemblyLinearVelocity
+                m.AssemblyLinearVelocity = Vector3.new(moveVec.X * spd, curVel.Y, moveVec.Z * spd)
                 local lx, lz = tonumber(frame.lx) or 0, tonumber(frame.lz) or -1
                 local look = Vector3.new(lx, 0, lz)
                 if look.Magnitude > 0.05 then
@@ -1024,7 +1036,11 @@ local function runAlt()
                 end
                 local jp = tonumber(frame.jp) or 0
                 if lastPilotJumpPulse == nil then lastPilotJumpPulse = jp
-                elseif jp ~= lastPilotJumpPulse then lastPilotJumpPulse = jp hum.Jump = true hum:ChangeState(Enum.HumanoidStateType.Jumping) end
+                elseif jp ~= lastPilotJumpPulse then
+                    lastPilotJumpPulse = jp
+                    hum.Jump = true
+                    m.AssemblyLinearVelocity = Vector3.new(moveVec.X * spd, 55, moveVec.Z * spd)
+                end
             end)
         else
             pcall(function() hum:Move(Vector3.zero, false) end)
@@ -1035,33 +1051,31 @@ local function runAlt()
     local spinTick = 0
     local function computeSpinCF(basePos, ownerLook, dt)
         spinTick = spinTick + 1
-        local srvT = workspace:GetServerTimeNow()
+        local fwdCF = CFrame.lookAt(basePos, basePos + ownerLook)
         if spinMode == "null_fall" then
             spinPhase = (spinPhase + (dt or 0.016) * 8) % (math.pi * 2)
             return CFrame.new(basePos) * CFrame.Angles(0, spinPhase * 0.4, 0)
         elseif spinMode == "low_vel" then
             spinPhase = (spinPhase + (dt or 0.016) * 10) % (math.pi * 2)
             return CFrame.new(basePos) * CFrame.Angles(0, spinPhase * 0.8, 0)
-        elseif spinMode == "cframe_swap" then
-            local ang = (spinTick % 2 == 0) and 0.9 or -0.9
-            return CFrame.lookAt(basePos, basePos + ownerLook) * CFrame.Angles(0, ang, 0)
-        elseif spinMode == "hip_micro_flip" then
-            return CFrame.new(basePos) * CFrame.Angles(0, (srvT * 3.1) % (math.pi * 2), 0)
-        elseif spinMode == "yaw_pulse_zero" then
-            return (spinTick % 3 == 0) and CFrame.lookAt(basePos, basePos + ownerLook) * CFrame.Angles(0, 2.2, 0) or CFrame.lookAt(basePos, basePos + ownerLook)
-        elseif spinMode == "lerp_ghost" then
-            local a = CFrame.lookAt(basePos, basePos + ownerLook)
-            return a:Lerp(a * CFrame.Angles(0, math.pi, 0), (spinTick % 12) / 12)
-        elseif spinMode == "sub_step_hold" then
-            return CFrame.new(basePos) * CFrame.Angles(0, math.floor(srvT * 8) * 1.1, 0)
-        elseif spinMode == "axis_invert_tick" then
-            return CFrame.lookAt(basePos, basePos - ownerLook) * CFrame.Angles(0, math.sin(srvT * 5) * 0.4, 0)
-        elseif spinMode == "detent_lock" then
-            return CFrame.new(basePos) * CFrame.Angles(0, (math.floor(srvT * 5) % 4) * (math.pi * 0.5), 0)
-        elseif spinMode == "drift_cancel" then
-            return CFrame.lookAt(basePos, basePos + ownerLook) * CFrame.Angles(0, (srvT * 2.5) % (math.pi * 2), 0)
+        elseif spinMode == "face_owner_lock" then
+            return fwdCF
+        elseif spinMode == "yaw_zero_clamp" then
+            return CFrame.new(basePos, basePos + Vector3.new(ownerLook.X, 0, ownerLook.Z))
+        elseif spinMode == "hip_align_front" then
+            return CFrame.fromMatrix(basePos, ownerLook:Cross(Vector3.yAxis).Unit, Vector3.yAxis, -ownerLook)
+        elseif spinMode == "vel_brake_face" then
+            return fwdCF:Lerp(CFrame.new(basePos), 0.15)
+        elseif spinMode == "cframe_snap_fwd" then
+            return (spinTick % 4 == 0) and fwdCF * CFrame.Angles(0, 0.01, 0) or fwdCF
+        elseif spinMode == "gyro_brake_zero" then
+            return CFrame.new(basePos) * CFrame.Angles(0, 0, 0)
+        elseif spinMode == "axis_pin_front" then
+            return CFrame.lookAt(basePos, basePos + ownerLook * 10)
+        elseif spinMode == "tick_reset_yaw" then
+            return (spinTick % 2 == 0) and fwdCF or CFrame.new(basePos)
         end
-        return CFrame.lookAt(basePos, basePos + ownerLook)
+        return fwdCF
     end
 
     local noCollideFolder = Instance.new("Folder") noCollideFolder.Name, noCollideFolder.Parent = "StandOwnerNoCollide", workspace
@@ -1097,10 +1111,12 @@ local function runAlt()
             flingNearbyUnanchored(m.Position)
             if flingMethod == "iy" then
                 if not thrust then addThrust() end
-                if thrust and thrust.Parent then thrust.Force = Vector3.new(flingForce, 0, flingForce) thrust.Location = m.Position end
+                local pwr = math.max(1, flingForce)
+                if thrust and thrust.Parent then thrust.Force = Vector3.new(pwr, pwr * 0.5, pwr) thrust.Location = m.Position end
+                if angVel and angVel.Parent then angVel.AngularVelocity = Vector3.new(0, math.max(50, pwr * 0.01), 0) end
             else
                 removeThrust()
-                m.AssemblyAngularVelocity = Vector3.new(0, math.clamp(flingForce * 0.002, 25, 180), 0)
+                m.AssemblyAngularVelocity = Vector3.new(0, math.max(25, flingForce * 0.05), 0)
             end
         else stopFling() end
 
@@ -1119,21 +1135,25 @@ local function runAlt()
             local rttSec = math.clamp((tonumber(ownerVel.ping) or 80) / 1000, 0.02, 0.6)
             local oVel = Vector3.new(tonumber(ownerVel.vx) or 0, tonumber(ownerVel.vy) or 0, tonumber(ownerVel.vz) or 0)
             local predBase = o.Position + (carryWalkMode and (oVel * (rttSec + 0.14) + flatLook * 3.5) or Vector3.zero)
-            local targetY = predBase.Y + carryOffsetY
-            if carryFreezeY then
-                if not frozenCarryY then frozenCarryY = m.Position.Y end
-                targetY = frozenCarryY
-            else
-                frozenCarryY = nil
-            end
-            local carryPos = Vector3.new(predBase.X, targetY, predBase.Z)
+            local carryPos = Vector3.new(predBase.X, predBase.Y + carryOffsetY, predBase.Z)
             local carryCF = CFrame.lookAt(carryPos, carryPos + flatLook) * CFrame.Angles(math.rad(90), 0, 0)
-            m.AssemblyLinearVelocity = Vector3.zero
-            m.AssemblyAngularVelocity = Vector3.zero
-            pcall(function() mc:PivotTo(carryCF) end)
+            if carryFreezeY then
+                if not frozenCarryCF then frozenCarryCF = CFrame.new(m.Position.X, m.Position.Y, m.Position.Z) * CFrame.Angles(math.rad(90), 0, 0) end
+                m.Anchored = true
+                m.AssemblyLinearVelocity = Vector3.zero
+                m.AssemblyAngularVelocity = Vector3.zero
+                m.CFrame = frozenCarryCF
+            else
+                frozenCarryCF = nil
+                m.Anchored = false
+                m.AssemblyLinearVelocity = Vector3.zero
+                m.AssemblyAngularVelocity = Vector3.zero
+                m.CFrame = carryCF
+            end
             return
         else
-            frozenCarryY = nil
+            frozenCarryCF = nil
+            m.Anchored = false
         end
 
         local off = punching and PUNCH_OFFSET or ((mode ~= "none") and FRONT_OFFSET or IDLE_OFFSET)
@@ -1146,7 +1166,10 @@ local function runAlt()
             local look = computeSpinCF(basePos, ownerLook, dt)
             if gyro and gyro.Parent then gyro.CFrame = look end
             m.CFrame = look
-            if spinMode == "null_fall" or spinMode == "low_vel" or spinMode == "drift_cancel" then m.AssemblyLinearVelocity = Vector3.zero end
+            if spinMode == "null_fall" or spinMode == "low_vel" or spinMode == "vel_brake_face" or spinMode == "gyro_brake_zero" then
+                m.AssemblyLinearVelocity = Vector3.zero
+                m.AssemblyAngularVelocity = Vector3.zero
+            end
         else
             m.CFrame = targetCF m.AssemblyLinearVelocity = Vector3.zero m.AssemblyAngularVelocity = Vector3.zero
         end
@@ -1158,7 +1181,7 @@ local function runAlt()
         if b == "kick" and myRig() == "R6" then b = "none" end
         on, mode = (a == "1"), b
         if not on then
-            mimicEnabled, lastMimicData, piloting, carryOn, carryFreezeY, frozenCarryY, pilotCtrl, pilotQueue, attackActive, equippedName, lockedTargetName = false, nil, false, false, false, nil, nil, {}, false, "", nil
+            mimicEnabled, lastMimicData, piloting, carryOn, carryFreezeY, frozenCarryCF, pilotCtrl, pilotQueue, attackActive, equippedName, lockedTargetName = false, nil, false, false, false, nil, nil, {}, false, "", nil
             stopEmote() equipToolByName("")
         end
         if lastPunch == nil then lastPunch = p elseif p ~= lastPunch then lastPunch = p if p ~= "0" then task.spawn(doPunch) end end
