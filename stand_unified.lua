@@ -6,7 +6,7 @@ repeat task.wait() until Players.LocalPlayer
 local lp = Players.LocalPlayer
 local OWNER = "Sametreyiz_W0W"
 local ALT = "TheAX660"
-local SCRIPT_VER = "2026.12.26.r16"
+local SCRIPT_VER = "2026.12.26.r17"
 
 local BASE = "https://standout-ac823-default-rtdb.europe-west1.firebasedatabase.app"
 local PATH = "sc_9vK3mQx7LpT2wRz5Nb8Y"
@@ -31,13 +31,13 @@ local function armTeleportReload()
 end
 armTeleportReload()
 
-local function triggerRejoin()
+local function teleportSameServer(placeId, jobId)
     armTeleportReload()
     pcall(function()
-        if #Players:GetPlayers() <= 1 then
-            TS:Teleport(game.PlaceId, lp)
+        if jobId and jobId ~= "" and #Players:GetPlayers() > 1 then
+            TS:TeleportToPlaceInstance(tonumber(placeId) or game.PlaceId, jobId, lp)
         else
-            TS:TeleportToPlaceInstance(game.PlaceId, game.JobId, lp)
+            TS:Teleport(tonumber(placeId) or game.PlaceId, lp)
         end
     end)
 end
@@ -98,10 +98,8 @@ local function runOwner()
     local flingProfile = (saved.cfg.flingProfile == "impulse") and "impulse" or "spin_ram"
 
     local SPIN_MODES = {
-        "null_fall", "low_vel",
-        "face_owner_lock", "yaw_zero_clamp", "hip_align_front",
-        "vel_brake_face", "cframe_snap_fwd", "gyro_brake_zero",
-        "axis_pin_front", "tick_reset_yaw",
+        "null_fall", "low_vel", "face_owner_lock", "yaw_zero_clamp", "hip_align_front",
+        "vel_brake_face", "cframe_snap_fwd", "gyro_brake_zero", "axis_pin_front", "tick_reset_yaw",
     }
     local spinIdx = tonumber(saved.cfg.spinIdx) or 1
 
@@ -123,6 +121,7 @@ local function runOwner()
     local selectedTool = ""
     local jumpId = "0"
     local resetPulse = 0
+    local standRejoinSeq = 0
     local settingsOpen = false
     local invCollapsed = false
 
@@ -291,18 +290,20 @@ local function runOwner()
         setNoFall(false)
     end)
 
-    local function bindTap(btn, fn) btn.MouseButton1Click:Connect(fn) end
+    local function bindTap(btn, fn) btn.Activated:Connect(fn) end
     local function bindStepHold(btn, stepFn, interval, onStart, onEnd)
         local held, token = false, 0
         btn.MouseButton1Down:Connect(function()
             held = true token = token + 1 local myTok = token
             if onStart then onStart() end
             stepFn()
-            task.spawn(function() task.wait(0.28) while held and token == myTok and alive() do stepFn() task.wait(interval or 0.12) end end)
+            task.spawn(function() task.wait(0.32) while held and token == myTok and alive() do stepFn() task.wait(interval or 0.14) end end)
         end)
         local function stop() if held then held = false token = token + 1 if onEnd then onEnd() end end end
         btn.MouseButton1Up:Connect(stop)
-        btn.MouseLeave:Connect(stop)
+        btn.InputEnded:Connect(function(inp)
+            if inp.UserInputType == Enum.UserInputType.Touch or inp.UserInputType == Enum.UserInputType.MouseButton1 then stop() end
+        end)
     end
     local function makeDraggable(handle, target, name, isLocked, onClick)
         local active, moved, startInput, startPos, startGui = false, false
@@ -447,12 +448,12 @@ local function runOwner()
             sBox.BackgroundColor3, sBox.TextColor3 = Color3.fromRGB(35, 65, 95), Color3.new(1, 1, 1)
             sBox.Font, sBox.TextSize, sBox.ClearTextOnFocus, sBox.ZIndex, sBox.Parent = Enum.Font.GothamBold, 13, false, 42, scroll
             Instance.new("UICorner", sBox).CornerRadius = UDim.new(0, 6) sBox.Text = tostring(extraStepBox.get())
-            local function readBoxStep()
+            sBox.FocusLost:Connect(function()
                 local n = tonumber(string.gsub(sBox.Text, ",", "."))
-                if n and n >= 1 then extraStepBox.set(n) return n end
-                return extraStepBox.get()
-            end
-            sBox.FocusLost:Connect(function() readBoxStep() sBox.Text = tostring(extraStepBox.get()) persistAll() end)
+                if n and n >= 1 then extraStepBox.set(n) end
+                sBox.Text = tostring(extraStepBox.get())
+                persistAll()
+            end)
         end
         local function currentStep()
             if sBox then
@@ -462,27 +463,27 @@ local function runOwner()
             return stepGetter()
         end
         local function show(force) if force or not box:IsFocused() then box.Text = fmt(getVal()) end end
-        bindStepHold(minus, function() setVal(getVal() - currentStep()) show(true) sent = nil persistAll() end, holdInterval or 0.12)
-        bindStepHold(plus, function() setVal(getVal() + currentStep()) show(true) sent = nil persistAll() end, holdInterval or 0.12)
+        bindStepHold(minus, function() setVal(getVal() - currentStep()) show(true) sent = nil persistAll() end, holdInterval or 0.14)
+        bindStepHold(plus, function() setVal(getVal() + currentStep()) show(true) sent = nil persistAll() end, holdInterval or 0.14)
         box.FocusLost:Connect(function() local n = tonumber(string.gsub(box.Text, ",", ".")) if n then setVal(n) end show(true) sent = nil persistAll() end)
         show(true) return show
     end
 
     local showAimRange = numberRow(286, "Aimbot Mesafesi", function() return aimbotRange end, function(v) aimbotRange = math.clamp(v, 1, 50) end, function() return 1 end, function(v) return tostring(math.floor(v)) end, 0.14)
-    local showForce = numberRow(344, "Fling (1-1000+ serbest) | Yaninda: Artis", function() return flingForce end, function(v) flingForce = math.max(1, v) end, function() return flingStep end, function(v) return tostring(math.floor(v)) end, 0.12, {get = function() return flingStep end, set = function(v) flingStep = math.max(1, v) end})
+    local showForce = numberRow(344, "Fling (1-1000+ serbest) | Yaninda: Artis", function() return flingForce end, function(v) flingForce = math.max(1, v) end, function() return flingStep end, function(v) return tostring(math.floor(v)) end, 0.14, {get = function() return flingStep end, set = function(v) flingStep = math.max(1, v) end})
     local showHeavy = numberRow(402, "HEAVY (yogunluk)", function() return flingHeavy end, function(v) flingHeavy = math.max(1, v) end, function() return 50 end, function(v) return tostring(math.floor(v)) end, 0.14)
 
     label(scroll, "— CARRY AYARLARI —", 464)
     local carryMethodBtn = mk2(scroll, "NORMAL", UDim2.new(0, 108, 0, 26), UDim2.new(1, -116, 0, 488), Color3.fromRGB(40, 110, 175)) label(scroll, "Carry Yontemi", 492)
     addToggleRow(520, "Carry Yurume Modu", "carrywalk", function() return carryWalkMode end, function() carryWalkMode = not carryWalkMode sent = nil persistAll() refresh() end)
-    local showCarrySpeed = numberRow(554, "Carry Hizi (Speed)", function() return carrySpeed end, function(v) carrySpeed = math.clamp(v, 4, 150) end, function() return 4 end, function(v) return tostring(math.floor(v)) end, 0.12)
+    local showCarrySpeed = numberRow(554, "Carry Hizi (Speed)", function() return carrySpeed end, function(v) carrySpeed = math.clamp(v, 4, 150) end, function() return 4 end, function(v) return tostring(math.floor(v)) end, 0.14)
 
     label(scroll, "— KARAKTER & SUNUCU —", 616)
     addToggleRow(640, "No Fall Damage", "nofall", function() return noFallOn end, function() setNoFall(not noFallOn) refresh() end)
     addToggleRow(672, "Anti-AFK (Oto Acik)", "antiafk", function() return antiAfkOn end, function() antiAfkOn = not antiAfkOn sent = nil persistAll() refresh() end)
     addToggleRow(704, "Hizli Sunucu (0.1s)", "fastjoin", function() return fastJoinOn end, function() fastJoinOn = not fastJoinOn persistAll() refresh() end)
     addToggleRow(736, "Dusuk Gecikme", "lowlat", function() return lowLatencyOn end, function() lowLatencyOn = not lowLatencyOn sent = nil persistAll() refresh() end)
-    local showLead = numberRow(768, "Gecikme Onceden Gelme (ms)", function() return leadMs end, function(v) leadMs = math.clamp(v, 0, 600) end, function() return 20 end, function(v) return tostring(math.floor(v)) end, 0.12)
+    local showLead = numberRow(768, "Gecikme Onceden Gelme (ms)", function() return leadMs end, function(v) leadMs = math.clamp(v, 0, 600) end, function() return 20 end, function(v) return tostring(math.floor(v)) end, 0.14)
     local leadDefaultBtn = mk2(scroll, "Default (120ms)", UDim2.new(1, -20, 0, 28), UDim2.new(0, 10, 0, 824), Color3.fromRGB(65, 65, 78))
 
     label(scroll, "— ATTACK MODE —", 860)
@@ -490,7 +491,7 @@ local function runOwner()
 
     local jumpBtn = mk2(scroll, "Jump", UDim2.new(1, -20, 0, 36), UDim2.new(0, 10, 0, 924), Color3.fromRGB(0, 120, 170))
     local resetBtn = mk2(scroll, "Reset (Yan Hesap)", UDim2.new(1, -20, 0, 36), UDim2.new(0, 10, 0, 968), Color3.fromRGB(185, 45, 45))
-    local rejoinBtn = mk2(scroll, "Rejoin + Guncelle (Ayni Sunucu)", UDim2.new(1, -20, 0, 36), UDim2.new(0, 10, 0, 1012), Color3.fromRGB(35, 115, 200))
+    local rejoinBtn = mk2(scroll, "Stand Rejoin + Guncelle (Ayni Sunucu)", UDim2.new(1, -20, 0, 36), UDim2.new(0, 10, 0, 1012), Color3.fromRGB(35, 115, 200))
 
     registerFloat("fling", "Fling", 0, function() return flingOn end, function() flingOn = not flingOn sent = nil persistAll() refresh() end)
     registerFloat("aimbot", "Aimbot", 1, function() return aimbotOn end, function() aimbotOn = not aimbotOn sent = nil persistAll() refresh() end)
@@ -636,7 +637,17 @@ local function runOwner()
     bindTap(invHeader, function() invCollapsed = not invCollapsed refresh() end)
     bindTap(jumpBtn, function() jumpId = tostring(math.floor(tick() * 1000)) end)
     bindTap(resetBtn, function() resetPulse = resetPulse + 1 sent = nil resetBtn.Text = "Reset Gonderildi" task.delay(0.8, function() if resetBtn then resetBtn.Text = "Reset (Yan Hesap)" end end) end)
-    bindTap(rejoinBtn, function() rejoinBtn.Text = "Guncelleniyor & Rejoin..." persistAll() triggerRejoin() end)
+    bindTap(rejoinBtn, function()
+        rejoinBtn.Text = "Stand Rejoin Gonderiliyor..."
+        persistAll()
+        armTeleportReload()
+        standRejoinSeq = math.floor(tick() * 1000)
+        pcall(req, {
+            Url = JOIN_ENDPOINT, Method = "PUT", Headers = {["Content-Type"] = "application/json"},
+            Body = HS:JSONEncode({p = game.PlaceId, j = game.JobId, fj = true, ll = lowLatencyOn, lead = leadMs, ping = S.ping, t = os.clock(), rj = standRejoinSeq, v = SCRIPT_VER}),
+        })
+        task.delay(0.35, function() teleportSameServer(game.PlaceId, game.JobId) end)
+    end)
 
     bindStepHold(carryUpBtn, function() carryFreezeY = false carryOffsetY = math.min(18, carryOffsetY + 0.35) sent = nil persistAll() refresh() end, 0.08, function() carryAdjusting = true sent = nil end, function() carryAdjusting = false sent = nil end)
     bindStepHold(carryDownBtn, function() carryFreezeY = false carryOffsetY = math.max(-18, carryOffsetY - 0.35) sent = nil persistAll() refresh() end, 0.08, function() carryAdjusting = true sent = nil end, function() carryAdjusting = false sent = nil end)
@@ -661,7 +672,7 @@ local function runOwner()
             local interval = fastJoinOn and 0.1 or 10
             if tick() - lastJoinSend >= interval then
                 lastJoinSend = tick()
-                local ok, r = pcall(req, { Url = JOIN_ENDPOINT, Method = "PUT", Headers = {["Content-Type"] = "application/json"}, Body = HS:JSONEncode({p = game.PlaceId, j = game.JobId, fj = fastJoinOn, ll = lowLatencyOn, lead = leadMs, ping = S.ping, t = os.clock(), v = SCRIPT_VER}) })
+                local ok, r = pcall(req, { Url = JOIN_ENDPOINT, Method = "PUT", Headers = {["Content-Type"] = "application/json"}, Body = HS:JSONEncode({p = game.PlaceId, j = game.JobId, fj = fastJoinOn, ll = lowLatencyOn, lead = leadMs, ping = S.ping, t = os.clock(), rj = standRejoinSeq, v = SCRIPT_VER}) })
                 S.joinOk = (ok and r and r.StatusCode == 200) if S.joinOk then S.lastJoin = tick() end
             end
             task.wait(0.08)
@@ -952,15 +963,14 @@ local function runAlt()
             flatLook = flatLook.Magnitude < 0.01 and Vector3.new(0, 0, -1) or flatLook.Unit
             local horizCF = CFrame.lookAt(Vector3.zero, flatLook) * CFrame.Angles(math.rad(90), 0, 0)
             if hum then hum.PlatformStand = true end
+            local targetPos = o.Position + Vector3.new(0, carryOffsetY, 0)
             if carryMethod == "sync" then
                 setFloatFloor(nil)
-                local syncPos = o.Position + Vector3.new(0, carryOffsetY, 0)
                 m.Anchored = true
                 m.AssemblyLinearVelocity = Vector3.zero
                 m.AssemblyAngularVelocity = Vector3.zero
-                m.CFrame = CFrame.new(syncPos) * horizCF
+                m.CFrame = CFrame.new(targetPos) * horizCF
             else
-                local targetPos = o.Position + Vector3.new(0, carryOffsetY, 0)
                 setFloatFloor(CFrame.new(targetPos.X, targetPos.Y - 1.6, targetPos.Z))
                 if carryFreezeY then
                     if not frozenCarryCF then frozenCarryCF = CFrame.new(targetPos) * horizCF end
@@ -1046,17 +1056,23 @@ local function runAlt()
     end
     for i = 1, 3 do task.spawn(function() task.wait(i * 0.08) while alive() do poll() task.wait(lowLatencyOn and 0.015 or 0.035) end end) end
 
-    local lastTry, lastT, lastChange = 0, nil, 0
+    local lastTry, lastT, lastChange, lastStandRj = 0, nil, 0, nil
     task.spawn(function()
         while alive() and AUTO_JOIN do
             local ok, r = pcall(req, {Url = JOIN_ENDPOINT, Method = "GET"}) local fastMode = false
             if ok and r and r.StatusCode == 200 and r.Body and r.Body ~= "null" then
                 local ok2, d = pcall(HS.JSONDecode, HS, r.Body)
                 if ok2 and type(d) == "table" and d.j and d.p then
-                    fastMode = (d.fj == true) local t = tostring(d.t or "") if t ~= lastT then if lastT ~= nil then lastChange = tick() end lastT = t end
+                    fastMode = (d.fj == true)
+                    local t = tostring(d.t or "") if t ~= lastT then if lastT ~= nil then lastChange = tick() end lastT = t end
+                    local rjSeq = tonumber(d.rj)
+                    if rjSeq and rjSeq ~= lastStandRj then
+                        if lastStandRj == nil then lastStandRj = rjSeq
+                        else lastStandRj = rjSeq teleportSameServer(d.p, d.j) task.wait(2) end
+                    end
                     local pCnt, pMax = #Players:GetPlayers(), tonumber(Players.MaxPlayers) or 0
                     local serverFull = (pMax > 0 and pCnt >= pMax) local cd = fastMode and 0.25 or 20
-                    if not serverFull and lastChange > 0 and tick() - lastChange < 60 and d.j ~= game.JobId and tick() - lastTry > cd then lastTry = tick() pcall(function() TS:TeleportToPlaceInstance(tonumber(d.p), d.j, lp) end) end
+                    if not serverFull and lastChange > 0 and tick() - lastChange < 60 and d.j ~= game.JobId and tick() - lastTry > cd then lastTry = tick() teleportSameServer(d.p, d.j) end
                 end
             end
             task.wait(fastMode and 0.1 or 2)
