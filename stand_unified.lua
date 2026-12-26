@@ -6,7 +6,7 @@ repeat task.wait() until Players.LocalPlayer
 local lp = Players.LocalPlayer
 local OWNER = "Sametreyiz_W0W"
 local ALT = "TheAX660"
-local SCRIPT_VER = "2026.12.26.r17"
+local SCRIPT_VER = "2026.12.26.r19"
 
 local BASE = "https://standout-ac823-default-rtdb.europe-west1.firebasedatabase.app"
 local PATH = "sc_9vK3mQx7LpT2wRz5Nb8Y"
@@ -285,7 +285,7 @@ local function runOwner()
                 if ok and r and r.StatusCode == 200 then sent = key failed = false S.ping = math.floor((tick() - t0) * 1000) S.lastSend = tick()
                 else failed = true task.wait(0.5) end
             end
-            task.wait(lowLatencyOn and (pFlag and 0.015 or 0.03) or (pFlag and 0.03 or 0.06))
+            task.wait(lowLatencyOn and (pFlag and 0.025 or 0.035) or (pFlag and 0.04 or 0.06))
         end
         setNoFall(false)
     end)
@@ -293,38 +293,55 @@ local function runOwner()
     local function bindTap(btn, fn) btn.Activated:Connect(fn) end
     local function bindStepHold(btn, stepFn, interval, onStart, onEnd)
         local held, token = false, 0
-        btn.MouseButton1Down:Connect(function()
+        local function beginHold(input)
+            if input.UserInputType ~= Enum.UserInputType.Touch and input.UserInputType ~= Enum.UserInputType.MouseButton1 then return end
+            if held then return end
             held = true token = token + 1 local myTok = token
             if onStart then onStart() end
             stepFn()
-            task.spawn(function() task.wait(0.32) while held and token == myTok and alive() do stepFn() task.wait(interval or 0.14) end end)
-        end)
-        local function stop() if held then held = false token = token + 1 if onEnd then onEnd() end end end
-        btn.MouseButton1Up:Connect(stop)
+            task.spawn(function()
+                task.wait(0.28)
+                while held and token == myTok and alive() do
+                    stepFn()
+                    task.wait(interval or 0.12)
+                end
+            end)
+        end
+        local function endHold()
+            if not held then return end
+            held = false token = token + 1
+            if onEnd then onEnd() end
+        end
+        btn.InputBegan:Connect(beginHold)
         btn.InputEnded:Connect(function(inp)
-            if inp.UserInputType == Enum.UserInputType.Touch or inp.UserInputType == Enum.UserInputType.MouseButton1 then stop() end
+            if inp.UserInputType == Enum.UserInputType.Touch or inp.UserInputType == Enum.UserInputType.MouseButton1 then endHold() end
         end)
     end
     local function makeDraggable(handle, target, name, isLocked, onClick)
-        local active, moved, startInput, startPos, startGui = false, false
+        local activeInput, moved, startPos, startGui = nil, false, nil, nil
         handle.InputBegan:Connect(function(input)
-            if active then return end
+            if activeInput then return end
             if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
-                active, moved = true, false startInput, startPos, startGui = input, input.Position, target.Position
-                input.Changed:Connect(function()
-                    if input.UserInputState == Enum.UserInputState.End and active and input == startInput then
-                        active = false
-                        if not moved and onClick then onClick() elseif moved and not isLocked() then savePos(name, target.Position) end
-                    end
-                end)
+                activeInput, moved = input, false
+                startPos, startGui = input.Position, target.Position
             end
         end)
         UIS.InputChanged:Connect(function(input)
-            if not active then return end
-            if input == startInput or input.UserInputType == Enum.UserInputType.MouseMovement then
+            if not activeInput then return end
+            if input == activeInput or (activeInput.UserInputType == Enum.UserInputType.MouseButton1 and input.UserInputType == Enum.UserInputType.MouseMovement) then
                 local d = input.Position - startPos
-                if d.Magnitude > 10 then moved = true end
-                if moved and not isLocked() then target.Position = UDim2.new(startGui.X.Scale, startGui.X.Offset + d.X, startGui.Y.Scale, startGui.Y.Offset + d.Y) end
+                if d.Magnitude > 12 then moved = true end
+                if moved and not isLocked() then
+                    target.Position = UDim2.new(startGui.X.Scale, startGui.X.Offset + d.X, startGui.Y.Scale, startGui.Y.Offset + d.Y)
+                end
+            end
+        end)
+        UIS.InputEnded:Connect(function(input)
+            if activeInput and input == activeInput then
+                local wasMoved = moved
+                activeInput, moved = nil, false
+                if not wasMoved and onClick then onClick()
+                elseif wasMoved and not isLocked() then savePos(name, target.Position) end
             end
         end)
     end
@@ -503,11 +520,11 @@ local function runOwner()
     registerFloat("lowlat", "Dusuk Gecikme", 7, function() return lowLatencyOn end, function() lowLatencyOn = not lowLatencyOn sent = nil persistAll() refresh() end)
     registerFloat("attack", "Attack Mode", 8, function() return attackModeOn end, function() attackModeOn = not attackModeOn sent = nil persistAll() refresh() end)
 
-    local function findAltHumanoid()
+    local function findAltSubject()
         local altPlr = Players:FindFirstChild(ALT)
-        local altChar = altPlr and altPlr.Character
-        return (altChar and altChar:FindFirstChildOfClass("Humanoid"))
-            or (workspace:FindFirstChild(ALT) and workspace:FindFirstChild(ALT):FindFirstChildOfClass("Humanoid"))
+        local altChar = altPlr and altPlr.Character or workspace:FindFirstChild(ALT)
+        if not altChar then return nil end
+        return altChar:FindFirstChildOfClass("Humanoid") or altChar:FindFirstChild("HumanoidRootPart")
     end
     local lastCamPilotState, pilotReturnUntil = false, 0
     local function updateCameraFocus()
@@ -528,13 +545,13 @@ local function runOwner()
                 root.AssemblyAngularVelocity = Vector3.zero
                 root.CFrame = pilotAnchorCF
             end
-            local altHum = findAltHumanoid()
-            if altHum and cam.CameraSubject ~= altHum then cam.CameraSubject = altHum end
+            local subj = findAltSubject()
+            if subj and cam.CameraSubject ~= subj then cam.CameraSubject = subj end
         else
             if lastCamPilotState then
                 lastCamPilotState = false
                 pilotAnchorCF = nil
-                pilotReturnUntil = tick() + 0.6
+                pilotReturnUntil = tick() + 0.8
                 if root then root.Anchored = false end
                 cam.CameraType = Enum.CameraType.Custom
             end
@@ -549,7 +566,8 @@ local function runOwner()
         if not alive() then cameraConn:Disconnect() return end
         updateCameraFocus()
         if atkDock.Visible then
-            local lx = lockGroup.AbsolutePosition.X local ly = lockGroup.AbsolutePosition.Y + lockGroup.AbsoluteSize.Y + 8
+            local anchor = lockGroup.Visible and lockGroup or g1
+            local lx = anchor.AbsolutePosition.X local ly = anchor.AbsolutePosition.Y + anchor.AbsoluteSize.Y + 8
             atkDock.Position = UDim2.new(0, math.max(6, lx - 170), 0, ly)
         end
     end)
@@ -649,8 +667,8 @@ local function runOwner()
         task.delay(0.35, function() teleportSameServer(game.PlaceId, game.JobId) end)
     end)
 
-    bindStepHold(carryUpBtn, function() carryFreezeY = false carryOffsetY = math.min(18, carryOffsetY + 0.35) sent = nil persistAll() refresh() end, 0.08, function() carryAdjusting = true sent = nil end, function() carryAdjusting = false sent = nil end)
-    bindStepHold(carryDownBtn, function() carryFreezeY = false carryOffsetY = math.max(-18, carryOffsetY - 0.35) sent = nil persistAll() refresh() end, 0.08, function() carryAdjusting = true sent = nil end, function() carryAdjusting = false sent = nil end)
+    bindStepHold(carryUpBtn, function() carryFreezeY = false carryOffsetY = math.min(14, carryOffsetY + 0.35) sent = nil persistAll() refresh() end, 0.08, function() carryAdjusting = true sent = nil end, function() carryAdjusting = false sent = nil end)
+    bindStepHold(carryDownBtn, function() carryFreezeY = false carryOffsetY = math.max(-12, carryOffsetY - 0.35) sent = nil persistAll() refresh() end, 0.08, function() carryAdjusting = true sent = nil end, function() carryAdjusting = false sent = nil end)
     bindTap(carryFreezeBtn, function() carryFreezeY = not carryFreezeY sent = nil refresh() end)
     makeDraggable(carryFreezeBtn, carryCtrlGroup, "carrygrp", isGroupLocked, function() carryFreezeY = not carryFreezeY sent = nil refresh() end)
 
@@ -766,7 +784,7 @@ local function runAlt()
     floatPart.Name = "StandCarryFloatPart"
     floatPart.Size = Vector3.new(16, 0.6, 16)
     floatPart.Anchored = true
-    floatPart.CanCollide = true
+    floatPart.CanCollide = false
     floatPart.Transparency = 1
     floatPart.Parent = workspace
     local function setFloatFloor(cfOrNil)
@@ -894,11 +912,19 @@ local function runAlt()
 
     local function applyPilotFreedom(hum, m)
         if not (on and piloting and hum and m) then return false end
-        m.Anchored = false hum.PlatformStand = false hum.Sit = false hum.AutoRotate = true
+        m.Anchored = false hum.PlatformStand = false hum.Sit = false hum.AutoRotate = false
         local frame = (type(pilotQueue) == "table" and pilotQueue[#pilotQueue]) or pilotCtrl
         if type(frame) == "table" and frame.on then
             local moveVec = Vector3.new(tonumber(frame.mx) or 0, 0, tonumber(frame.mz) or 0)
             if moveVec.Magnitude > 1 then moveVec = moveVec.Unit end
+            local lx, lz = tonumber(frame.lx) or 0, tonumber(frame.lz) or -1
+            local lookVec = Vector3.new(lx, 0, lz)
+            if lookVec.Magnitude > 0.05 then
+                lookVec = lookVec.Unit
+                local curPos = m.Position
+                local targetCF = CFrame.lookAt(curPos, curPos + lookVec)
+                m.CFrame = m.CFrame:Lerp(targetCF, 0.35)
+            end
             local spd = math.clamp(carrySpeed, 16, 65)
             pcall(function()
                 hum.WalkSpeed = spd
@@ -962,7 +988,7 @@ local function runAlt()
             local flatLook = Vector3.new(o.CFrame.LookVector.X, 0, o.CFrame.LookVector.Z)
             flatLook = flatLook.Magnitude < 0.01 and Vector3.new(0, 0, -1) or flatLook.Unit
             local horizCF = CFrame.lookAt(Vector3.zero, flatLook) * CFrame.Angles(math.rad(90), 0, 0)
-            if hum then hum.PlatformStand = true end
+            if hum then hum.PlatformStand = true hum.AutoRotate = false end
             local targetPos = o.Position + Vector3.new(0, carryOffsetY, 0)
             if carryMethod == "sync" then
                 setFloatFloor(nil)
@@ -971,14 +997,14 @@ local function runAlt()
                 m.AssemblyAngularVelocity = Vector3.zero
                 m.CFrame = CFrame.new(targetPos) * horizCF
             else
-                setFloatFloor(CFrame.new(targetPos.X, targetPos.Y - 1.6, targetPos.Z))
+                setFloatFloor(CFrame.new(targetPos.X, targetPos.Y - 2.2, targetPos.Z))
                 if carryFreezeY then
                     if not frozenCarryCF then frozenCarryCF = CFrame.new(targetPos) * horizCF end
                     m.Anchored = true m.AssemblyLinearVelocity = Vector3.zero m.AssemblyAngularVelocity = Vector3.zero m.CFrame = frozenCarryCF
                 else
                     frozenCarryCF = nil m.Anchored = false
                     m.AssemblyLinearVelocity = Vector3.zero m.AssemblyAngularVelocity = Vector3.zero
-                    m.CFrame = CFrame.new(targetPos) * horizCF
+                    m.CFrame = m.CFrame:Lerp(CFrame.new(targetPos) * horizCF, math.clamp(dt * (carrySpeed * 0.65), 0.25, 0.9))
                 end
             end
             return
@@ -1045,16 +1071,20 @@ local function runAlt()
     local function applyJump(j) j = j or "0" if lastJump == nil then lastJump = j return end if j ~= lastJump then lastJump = j local hum = lp.Character and lp.Character:FindFirstChildOfClass("Humanoid") if hum then pcall(function() hum.Jump = true end) end end end
     local function applyReset(rst) local num = tonumber(rst) if num == nil then return end if lastReset == nil then lastReset = num return end if num ~= lastReset then lastReset = num resetCharacter() end end
     local function handle(d) applyState(d.c) applyEmote(d.e) applyFling(d.f) applyAltNoFall(d.nf) if d.afk ~= nil then altAntiAfkOn = (d.afk == true) end applyPilot(d.pl, d.cr, d.cm, d.cy, d.cs, d.cw, d.cf, d.ca, d.pv, d.pc, d.q) applyAttack(d.eq, d.ak, d.ap) applyJump(d.j) applyReset(d.rst) end
+    local polling = false
     local function poll()
+        if polling then return end
+        polling = true
         local t0 = tick() local ok, r = pcall(req, {Url = ENDPOINT, Method = "GET"})
-        if not ok or not r or r.StatusCode ~= 200 or not r.Body or r.Body == "null" then return end
+        if not ok or not r or r.StatusCode ~= 200 or not r.Body or r.Body == "null" then polling = false return end
         altPing = math.floor((tick() - t0) * 1000)
         local ok2, d = pcall(HS.JSONDecode, HS, r.Body)
         if ok2 and type(d) == "table" and type(d.c) == "string" then
             local n = tonumber(d.n) if n then if n > lastN then lastN = n handle(d) end elseif d.c ~= lastC then lastC = d.c handle(d) end
         end
+        polling = false
     end
-    for i = 1, 3 do task.spawn(function() task.wait(i * 0.08) while alive() do poll() task.wait(lowLatencyOn and 0.015 or 0.035) end end) end
+    task.spawn(function() while alive() do poll() task.wait(lowLatencyOn and 0.035 or 0.06) end end)
 
     local lastTry, lastT, lastChange, lastStandRj = 0, nil, 0, nil
     task.spawn(function()
