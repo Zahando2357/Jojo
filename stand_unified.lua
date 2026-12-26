@@ -6,7 +6,7 @@ repeat task.wait() until Players.LocalPlayer
 local lp = Players.LocalPlayer
 local OWNER = "Sametreyiz_W0W"
 local ALT = "TheAX660"
-local SCRIPT_VER = "2026.12.26.r19"
+local SCRIPT_VER = "2026.12.26.r20"
 
 local BASE = "https://standout-ac823-default-rtdb.europe-west1.firebasedatabase.app"
 local PATH = "sc_9vK3mQx7LpT2wRz5Nb8Y"
@@ -166,10 +166,9 @@ local function runOwner()
                 return
             end
             local v = root.AssemblyLinearVelocity
-            if v.Y < -4 then root.AssemblyLinearVelocity = Vector3.new(v.X, -1, v.Z) end
+            if v.Y < -65 then root.AssemblyLinearVelocity = Vector3.new(v.X, -42, v.Z) end
             if hum then
                 pcall(function()
-                    hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false)
                     hum:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, false)
                 end)
             end
@@ -330,7 +329,7 @@ local function runOwner()
             if not activeInput then return end
             if input == activeInput or (activeInput.UserInputType == Enum.UserInputType.MouseButton1 and input.UserInputType == Enum.UserInputType.MouseMovement) then
                 local d = input.Position - startPos
-                if d.Magnitude > 12 then moved = true end
+                if d.Magnitude > 14 then moved = true end
                 if moved and not isLocked() then
                     target.Position = UDim2.new(startGui.X.Scale, startGui.X.Offset + d.X, startGui.Y.Scale, startGui.Y.Offset + d.Y)
                 end
@@ -355,17 +354,17 @@ local function runOwner()
     local function mk(parent, text, size, pos)
         local b = Instance.new("TextButton") b.Size, b.Position, b.Text = size, pos, text
         b.BackgroundColor3, b.BackgroundTransparency = OFF_COLOR, 0.1 b.TextColor3, b.TextScaled, b.Font = Color3.new(1, 1, 1), true, Enum.Font.GothamBold
-        b.AutoButtonColor, b.ZIndex, b.Parent = false, 20, parent Instance.new("UICorner", b).CornerRadius = UDim.new(0, 8) return b
+        b.AutoButtonColor, b.Active, b.ZIndex, b.Parent = false, true, 20, parent Instance.new("UICorner", b).CornerRadius = UDim.new(0, 8) return b
     end
     local function mk2(parent, text, size, pos, color)
         local b = Instance.new("TextButton") b.Size, b.Position, b.Text = size, pos, text
         b.BackgroundColor3, b.BackgroundTransparency = color or OFF_COLOR, 0.1 b.TextColor3, b.TextSize, b.Font = Color3.new(1, 1, 1), 13, Enum.Font.GothamBold
-        b.AutoButtonColor, b.ZIndex, b.Parent = false, 25, parent Instance.new("UICorner", b).CornerRadius = UDim.new(0, 6) return b
+        b.AutoButtonColor, b.Active, b.ZIndex, b.Parent = false, true, 45, parent Instance.new("UICorner", b).CornerRadius = UDim.new(0, 6) return b
     end
     local function label(parent, text, y)
         local l = Instance.new("TextLabel") l.Size, l.Position = UDim2.new(1, -20, 0, 20), UDim2.new(0, 10, 0, y)
         l.BackgroundTransparency, l.TextColor3 = 1, Color3.fromRGB(205, 205, 215) l.Font, l.TextSize, l.TextXAlignment = Enum.Font.GothamBold, 13, Enum.TextXAlignment.Left
-        l.Text, l.ZIndex, l.Parent = text, 25, parent return l
+        l.Text, l.ZIndex, l.Parent = text, 42, parent return l
     end
 
     local g1 = Instance.new("Frame") g1.BackgroundTransparency, g1.Size = 1, UDim2.new(0, 192, 0, 44)
@@ -415,18 +414,18 @@ local function runOwner()
     end
     local function registerFloat(key, title, ySlot, getFn, toggleFn)
         local btn = mk(gui, title, UDim2.new(0, 132, 0, 38), getPos("fl_" .. key, UDim2.new(0, 16, 0.35 + (ySlot * 0.07), 0)))
-        btn.Visible, btn.ZIndex = false, 36 floatBtns[key] = btn floatRefs[key] = {btn = btn, title = title, get = getFn, toggle = toggleFn}
+        btn.Visible, btn.ZIndex = false, 28 floatBtns[key] = btn floatRefs[key] = {btn = btn, title = title, get = getFn, toggle = toggleFn}
         makeDraggable(btn, btn, "fl_" .. key, function() return lockedGroup end, function() toggleFn() syncFloats() end)
     end
 
-    local settingsFrame = Instance.new("Frame") settingsFrame.BackgroundColor3, settingsFrame.BackgroundTransparency = Color3.fromRGB(20, 20, 24), 0.08
+    local settingsFrame = Instance.new("Frame") settingsFrame.BackgroundColor3, settingsFrame.BackgroundTransparency = Color3.fromRGB(20, 20, 24), 0.06
     settingsFrame.Size, settingsFrame.Position = UDim2.new(0, 340, 0, 350), getPos("settings", UDim2.new(0.5, -170, 0.18, 0))
     settingsFrame.Visible, settingsFrame.ClipsDescendants, settingsFrame.ZIndex, settingsFrame.Parent = false, true, 40, gui Instance.new("UICorner", settingsFrame).CornerRadius = UDim.new(0, 8)
     local sTitle = mk2(settingsFrame, "⚙ Ayarlar (surukle / kaydir)", UDim2.new(1, -10, 0, 30), UDim2.new(0, 5, 0, 5), Color3.fromRGB(40, 40, 48))
 
     local scroll = Instance.new("ScrollingFrame") scroll.Size, scroll.Position = UDim2.new(1, -8, 1, -42), UDim2.new(0, 4, 0, 38)
     scroll.BackgroundTransparency, scroll.BorderSizePixel = 1, 0 scroll.ScrollBarThickness, scroll.ScrollingDirection = 5, Enum.ScrollingDirection.Y
-    scroll.CanvasSize, scroll.Parent = UDim2.new(0, 0, 0, 1110), settingsFrame
+    scroll.CanvasSize, scroll.ZIndex, scroll.Parent = UDim2.new(0, 0, 0, 1110), 41, settingsFrame
 
     local eyeCallbacks = {}
     local function addToggleRow(y, text, key, getFn, toggleFn)
@@ -457,13 +456,13 @@ local function runOwner()
         local minus = mk2(scroll, "-", UDim2.new(0, 34, 0, 30), UDim2.new(0, 10, 0, y + 20))
         local box = Instance.new("TextBox") box.Size, box.Position = UDim2.new(0, 104, 0, 30), UDim2.new(0, 48, 0, y + 20)
         box.BackgroundColor3, box.TextColor3 = Color3.fromRGB(45, 45, 52), Color3.new(1, 1, 1)
-        box.Font, box.TextSize, box.ClearTextOnFocus, box.ZIndex, box.Parent = Enum.Font.GothamBold, 14, false, 42, scroll Instance.new("UICorner", box).CornerRadius = UDim.new(0, 6)
+        box.Font, box.TextSize, box.ClearTextOnFocus, box.ZIndex, box.Parent = Enum.Font.GothamBold, 14, false, 46, scroll Instance.new("UICorner", box).CornerRadius = UDim.new(0, 6)
         local plus = mk2(scroll, "+", UDim2.new(0, 34, 0, 30), UDim2.new(0, 156, 0, y + 20))
         local sBox = nil
         if extraStepBox then
             sBox = Instance.new("TextBox") sBox.Size, sBox.Position = UDim2.new(0, 104, 0, 30), UDim2.new(0, 198, 0, y + 20)
             sBox.BackgroundColor3, sBox.TextColor3 = Color3.fromRGB(35, 65, 95), Color3.new(1, 1, 1)
-            sBox.Font, sBox.TextSize, sBox.ClearTextOnFocus, sBox.ZIndex, sBox.Parent = Enum.Font.GothamBold, 13, false, 42, scroll
+            sBox.Font, sBox.TextSize, sBox.ClearTextOnFocus, sBox.ZIndex, sBox.Parent = Enum.Font.GothamBold, 13, false, 46, scroll
             Instance.new("UICorner", sBox).CornerRadius = UDim.new(0, 6) sBox.Text = tostring(extraStepBox.get())
             sBox.FocusLost:Connect(function()
                 local n = tonumber(string.gsub(sBox.Text, ",", "."))
@@ -482,7 +481,11 @@ local function runOwner()
         local function show(force) if force or not box:IsFocused() then box.Text = fmt(getVal()) end end
         bindStepHold(minus, function() setVal(getVal() - currentStep()) show(true) sent = nil persistAll() end, holdInterval or 0.14)
         bindStepHold(plus, function() setVal(getVal() + currentStep()) show(true) sent = nil persistAll() end, holdInterval or 0.14)
-        box.FocusLost:Connect(function() local n = tonumber(string.gsub(box.Text, ",", ".")) if n then setVal(n) end show(true) sent = nil persistAll() end)
+        box.FocusLost:Connect(function()
+            local n = tonumber(string.gsub(box.Text, ",", "."))
+            if n then setVal(n) end
+            show(true) sent = nil persistAll()
+        end)
         show(true) return show
     end
 
@@ -532,6 +535,7 @@ local function runOwner()
         if not cam then return end
         local active = isPilotActive()
         local char = lp.Character local root = char and char:FindFirstChild("HumanoidRootPart")
+        local myHum = char and char:FindFirstChildOfClass("Humanoid")
         if active then
             pilotReturnUntil = 0
             if not lastCamPilotState then
@@ -551,12 +555,13 @@ local function runOwner()
             if lastCamPilotState then
                 lastCamPilotState = false
                 pilotAnchorCF = nil
-                pilotReturnUntil = tick() + 0.8
+                pilotReturnUntil = tick() + 1.2
                 if root then root.Anchored = false end
                 cam.CameraType = Enum.CameraType.Custom
+                if myHum then cam.CameraSubject = myHum end
             end
             if tick() < pilotReturnUntil then
-                local myHum = char and char:FindFirstChildOfClass("Humanoid")
+                if root and root.Anchored then root.Anchored = false end
                 if myHum and cam.CameraSubject ~= myHum then cam.CameraSubject = myHum end
             end
         end
@@ -667,8 +672,8 @@ local function runOwner()
         task.delay(0.35, function() teleportSameServer(game.PlaceId, game.JobId) end)
     end)
 
-    bindStepHold(carryUpBtn, function() carryFreezeY = false carryOffsetY = math.min(14, carryOffsetY + 0.35) sent = nil persistAll() refresh() end, 0.08, function() carryAdjusting = true sent = nil end, function() carryAdjusting = false sent = nil end)
-    bindStepHold(carryDownBtn, function() carryFreezeY = false carryOffsetY = math.max(-12, carryOffsetY - 0.35) sent = nil persistAll() refresh() end, 0.08, function() carryAdjusting = true sent = nil end, function() carryAdjusting = false sent = nil end)
+    bindStepHold(carryUpBtn, function() carryFreezeY = false carryOffsetY = math.min(14, carryOffsetY + 0.35) persistAll() refresh() end, 0.08, function() carryAdjusting = true sent = nil end, function() carryAdjusting = false sent = nil end)
+    bindStepHold(carryDownBtn, function() carryFreezeY = false carryOffsetY = math.max(-12, carryOffsetY - 0.35) persistAll() refresh() end, 0.08, function() carryAdjusting = true sent = nil end, function() carryAdjusting = false sent = nil end)
     bindTap(carryFreezeBtn, function() carryFreezeY = not carryFreezeY sent = nil refresh() end)
     makeDraggable(carryFreezeBtn, carryCtrlGroup, "carrygrp", isGroupLocked, function() carryFreezeY = not carryFreezeY sent = nil refresh() end)
 
@@ -759,10 +764,9 @@ local function runAlt()
                 return
             end
             local v = root.AssemblyLinearVelocity
-            if v.Y < -4 then root.AssemblyLinearVelocity = Vector3.new(v.X, -1, v.Z) end
+            if v.Y < -65 then root.AssemblyLinearVelocity = Vector3.new(v.X, -42, v.Z) end
             if hum then
                 pcall(function()
-                    hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false)
                     hum:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, false)
                 end)
             end
@@ -923,7 +927,7 @@ local function runAlt()
                 lookVec = lookVec.Unit
                 local curPos = m.Position
                 local targetCF = CFrame.lookAt(curPos, curPos + lookVec)
-                m.CFrame = m.CFrame:Lerp(targetCF, 0.35)
+                m.CFrame = m.CFrame:Lerp(targetCF, 0.25)
             end
             local spd = math.clamp(carrySpeed, 16, 65)
             pcall(function()
@@ -1004,7 +1008,8 @@ local function runAlt()
                 else
                     frozenCarryCF = nil m.Anchored = false
                     m.AssemblyLinearVelocity = Vector3.zero m.AssemblyAngularVelocity = Vector3.zero
-                    m.CFrame = m.CFrame:Lerp(CFrame.new(targetPos) * horizCF, math.clamp(dt * (carrySpeed * 0.65), 0.25, 0.9))
+                    local alpha = carryAdjusting and 0.95 or math.clamp(dt * (carrySpeed * 0.75), 0.35, 0.95)
+                    m.CFrame = m.CFrame:Lerp(CFrame.new(targetPos) * horizCF, alpha)
                 end
             end
             return
