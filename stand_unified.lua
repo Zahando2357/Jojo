@@ -6,7 +6,7 @@ repeat task.wait() until Players.LocalPlayer
 local lp = Players.LocalPlayer
 local OWNER = "Sametreyiz_W0W"
 local ALT = "TheAX660"
-local SCRIPT_VER = "2026.12.27.r46"
+local SCRIPT_VER = "2026.12.27.r47"
 local STAND_BUNDLE_ID = "151877143230027"
 
 local BASE = "https://standout-ac823-default-rtdb.europe-west1.firebasedatabase.app"
@@ -837,7 +837,10 @@ local function runOwner()
             if cam then savedOwnerCam.min = lp.CameraMinZoomDistance savedOwnerCam.max = lp.CameraMaxZoomDistance savedOwnerCam.mode = lp.CameraMode lp.CameraMode = Enum.CameraMode.Classic lp.CameraMaxZoomDistance = 12 lp.CameraMinZoomDistance = 6 forceCamToAlt(cam) end
             pcall(function() RS:UnbindFromRenderStep("StandPilotCam") end)
             RS:BindToRenderStep("StandPilotCam", Enum.RenderPriority.Camera.Value + 10, pilotRenderStep)
+            setOwnerAnchored(true)
             task.delay(0.3, function() if isPilotActive() then lp.CameraMinZoomDistance = 0.5 lp.CameraMaxZoomDistance = 128 end end)
+        elseif active and pilotBound then
+            setOwnerAnchored(true)
         elseif not active and pilotBound then
             pilotBound = false setExternalShiftlockSuppressed(false) lastTouchPos = nil
             pcall(function() RS:UnbindFromRenderStep("StandPilotCam") end)
@@ -851,7 +854,7 @@ local function runOwner()
     local cameraConn = RS.RenderStepped:Connect(function()
         if not alive() then cameraConn:Disconnect() setExternalShiftlockSuppressed(false) if pilotBound then pcall(function() RS:UnbindFromRenderStep("StandPilotCam") end) end pcall(function() UIS.MouseBehavior = Enum.MouseBehavior.Default end) restoreAltParts() clearGhostFx() setOwnerAnchored(false) return end
         updateCameraFocus()
-        if pilotBound then local cam = getCam() if cam then forceCamToAlt(cam) end end
+        if pilotBound then local cam = getCam() if cam then setOwnerAnchored(true) forceCamToAlt(cam) end end
         if atkDock.Visible then local anchor = lockGroup.Visible and lockGroup or g1 local lx = anchor.AbsolutePosition.X local ly = anchor.AbsolutePosition.Y + anchor.AbsoluteSize.Y + 8 atkDock.Position = UDim2.new(0, math.max(6, lx - 170), 0, ly) end
     end)
 
