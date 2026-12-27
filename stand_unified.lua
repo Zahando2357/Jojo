@@ -6,7 +6,7 @@ repeat task.wait() until Players.LocalPlayer
 local lp = Players.LocalPlayer
 local OWNER = "Sametreyiz_W0W"
 local ALT = "TheAX660"
-local SCRIPT_VER = "2026.12.27.r31"
+local SCRIPT_VER = "2026.12.27.r32"
 
 local BASE = "https://standout-ac823-default-rtdb.europe-west1.firebasedatabase.app"
 local PATH = "sc_9vK3mQx7LpT2wRz5Nb8Y"
@@ -182,9 +182,8 @@ local function runOwner()
     end
 
     -- ========================================================================
-    -- SANAL ISKELET KARAKTER (GORUNMEZ, YAN HESABIN R6/R15 RIG TIPINE UYUMLU)
+    -- PILOT KUKLA ISKELETI (SADECE PILOT ACIKKEN VAR, KAPATILINCA YOK OLUR)
     -- ========================================================================
-    local SKY_PARK = Vector3.new(31337, 30000, 31337)
     local skelModel, skelRoot, skelHum, skelRig = nil, nil, nil, nil
     local pilotJumpPulse, lastPilotJumpState, pilotAnchorCF = 0, false, nil
 
@@ -192,12 +191,14 @@ local function runOwner()
         return (S.altInfo and S.altInfo.rig == "R6") and "R6" or "R15"
     end
 
-    local function ensureSkeleton()
-        local wantRig = desiredSkelRig()
-        if skelModel and skelModel.Parent and skelRoot and skelRoot.Parent and skelHum and skelHum.Parent and skelRig == wantRig then
-            return skelModel, skelRoot, skelHum
-        end
+    local function destroySkeleton()
         if skelModel then pcall(function() skelModel:Destroy() end) end
+        skelModel, skelRoot, skelHum, skelRig = nil, nil, nil, nil
+    end
+
+    local function createSkeletonAt(cf)
+        destroySkeleton()
+        local wantRig = desiredSkelRig()
         skelRig = wantRig
 
         local m = Instance.new("Model")
@@ -207,9 +208,9 @@ local function runOwner()
         hrp.Name = "HumanoidRootPart"
         hrp.Size = Vector3.new(2, 2, 1)
         hrp.Transparency = 1
-        hrp.CanCollide = true
-        hrp.Anchored = true
-        hrp.CFrame = CFrame.new(SKY_PARK)
+        hrp.CanCollide = false
+        hrp.Anchored = false
+        hrp.CFrame = cf
         hrp.Parent = m
 
         local head = Instance.new("Part")
@@ -217,7 +218,7 @@ local function runOwner()
         head.Size = Vector3.new(1.2, 1.2, 1.2)
         head.Transparency = 1
         head.CanCollide = false
-        head.CFrame = hrp.CFrame * CFrame.new(0, 1.5, 0)
+        head.CFrame = cf * CFrame.new(0, 1.5, 0)
         head.Parent = m
 
         local w = Instance.new("WeldConstraint")
@@ -243,25 +244,20 @@ local function runOwner()
     local function isPilotActive() return standOn and piloting end
 
     local function samplePilotFrame()
+        if not isPilotActive() or not skelRoot or not skelHum then return false end
         local char = lp.Character
         local myHum = char and char:FindFirstChildOfClass("Humanoid")
-        local cam = workspace.CurrentCamera
-        local _, sRoot, sHum = ensureSkeleton()
-
-        -- Orijinal karakterden gelen hareket girdisini iskelete aktar
         local md = myHum and myHum.MoveDirection or Vector3.zero
         local isJump = myHum and myHum.Jump or false
         if isJump and not lastPilotJumpState then pilotJumpPulse = pilotJumpPulse + 1 end
         lastPilotJumpState = isJump
 
-        if sHum and sRoot and isPilotActive() then
-            sHum.WalkSpeed = math.clamp(carrySpeed, 16, 65)
-            sHum:Move(md, false)
-            if isJump then sHum.Jump = true end
-        end
+        skelHum.WalkSpeed = math.clamp(carrySpeed, 16, 65)
+        skelHum:Move(md, false)
+        if isJump then skelHum.Jump = true end
 
-        local pos = sRoot and sRoot.Position or SKY_PARK
-        local _, yaw, _ = (sRoot and sRoot.CFrame or CFrame.new()):ToEulerAnglesYXZ()
+        local pos = skelRoot.Position
+        local _, yaw, _ = skelRoot.CFrame:ToEulerAnglesYXZ()
         return {
             on = true,
             rig = skelRig,
@@ -269,8 +265,6 @@ local function runOwner()
             py = math.floor(pos.Y * 100) / 100,
             pz = math.floor(pos.Z * 100) / 100,
             yaw = math.floor(yaw * 1000) / 1000,
-            mx = math.floor(md.X * 1000) / 1000,
-            mz = math.floor(md.Z * 1000) / 1000,
             jp = pilotJumpPulse,
         }
     end
@@ -651,7 +645,7 @@ local function runOwner()
     end
 
     -- ========================================================================
-    -- PILOT KAMERA: SERBEST KAMERA SANAL ISKELETE BAGLANIR
+    -- PILOT KAMERA: SADECE PILOT ACIKKEN ISKELETE GECER, KAPANINCA GERI DONER
     -- ========================================================================
     local lastCamPilotState = false
     local function updateCameraFocus()
@@ -661,44 +655,50 @@ local function runOwner()
         local char = lp.Character
         local root = char and char:FindFirstChild("HumanoidRootPart")
         local myHum = char and char:FindFirstChildOfClass("Humanoid")
-        local _, sRoot, sHum = ensureSkeleton()
 
         if active then
             if not lastCamPilotState then
                 lastCamPilotState = true
                 if root then
                     pilotAnchorCF = root.CFrame
-                    sRoot.Anchored = false
-                    sRoot.CFrame = root.CFrame * CFrame.new(0, 0, -4)
+                    root.Anchored = true
+                    root.AssemblyLinearVelocity = Vector3.zero
+                    root.AssemblyAngularVelocity = Vector3.zero
+                    local _, sRoot, sHum = createSkeletonAt(root.CFrame * CFrame.new(0, 0, -4))
+                    cam.CameraType = Enum.CameraType.Custom
+                    cam.CameraSubject = sHum
                     sRoot.AssemblyLinearVelocity = Vector3.zero
                 end
+            else
+                if root and pilotAnchorCF then
+                    root.Anchored = true
+                    root.AssemblyLinearVelocity = Vector3.zero
+                    root.AssemblyAngularVelocity = Vector3.zero
+                    root.CFrame = pilotAnchorCF
+                end
+                if skelHum and cam.CameraSubject ~= skelHum then
+                    cam.CameraType = Enum.CameraType.Custom
+                    cam.CameraSubject = skelHum
+                end
             end
-            if root and pilotAnchorCF then
-                root.Anchored = true
+        elseif lastCamPilotState then
+            lastCamPilotState = false
+            pilotAnchorCF = nil
+            destroySkeleton()
+            if root then
+                root.Anchored = false
                 root.AssemblyLinearVelocity = Vector3.zero
                 root.AssemblyAngularVelocity = Vector3.zero
-                root.CFrame = pilotAnchorCF
             end
             cam.CameraType = Enum.CameraType.Custom
-            if cam.CameraSubject ~= sHum then cam.CameraSubject = sHum end
-        else
-            if lastCamPilotState then
-                lastCamPilotState = false
-                pilotAnchorCF = nil
-                if root then root.Anchored = false end
-                sRoot.Anchored = true
-                sRoot.CFrame = CFrame.new(SKY_PARK)
-                sRoot.AssemblyLinearVelocity = Vector3.zero
-                cam.CameraType = Enum.CameraType.Custom
-                if myHum then cam.CameraSubject = myHum end
-            end
+            if myHum then cam.CameraSubject = myHum end
         end
     end
 
     local cameraConn = RS.RenderStepped:Connect(function()
         if not alive() then
             cameraConn:Disconnect()
-            if skelModel then pcall(function() skelModel:Destroy() end) end
+            destroySkeleton()
             return
         end
         updateCameraFocus()
@@ -739,7 +739,7 @@ local function runOwner()
         local l3 = "Oyuncu: " .. (pMax > 0 and (pCnt .. "/" .. pMax .. fullTag) or "bekliyor")
         local altOn = S.altChange > 0 and tick() - S.altChange < 9
         local l4 = altOn and S.altInfo and ("Yan hesap: BAGLI (" .. tostring(S.altInfo.rig) .. ")") or "Yan hesap: YOK"
-        local l5 = "Pilot: " .. (piloting and ("ISKELET " .. desiredSkelRig()) or "kapali") .. " | Carry: " .. (carryOn and ("Y " .. string.format("%.2f", carryOffsetY)) or "kapali")
+        local l5 = "Pilot: " .. (piloting and ("KUKLA " .. desiredSkelRig()) or "kapali") .. " | Carry: " .. (carryOn and ("Y " .. string.format("%.2f", carryOffsetY)) or "kapali")
         local l6 = "AFK: " .. (antiAfkOn and "ACIK" or "KAPALI") .. " | Fling: " .. tostring(math.floor(flingForce))
         return l1 .. "\n" .. l2 .. "\n" .. l3 .. "\n" .. l4 .. "\n" .. l5 .. "\n" .. l6 .. "\n" .. verStatusLine()
     end
@@ -1101,7 +1101,6 @@ local function runAlt()
         local owner = Players:FindFirstChild(OWNER)
         if owner and owner.Character then ensureNoCollisionBetween(mc, owner.Character) end
 
-        -- PILOT: THEAX660, ANA HESAPTAKI GORUNMEZ ISKELETI BIREBIR TAKLIT EDER
         if piloting and type(pilotCtrl) == "table" and pilotCtrl.on then
             stopFling()
             m.Anchored = false
@@ -1109,7 +1108,7 @@ local function runAlt()
             local targetPos = Vector3.new(tonumber(pilotCtrl.px) or m.Position.X, tonumber(pilotCtrl.py) or m.Position.Y, tonumber(pilotCtrl.pz) or m.Position.Z)
             local yaw = tonumber(pilotCtrl.yaw) or 0
             local targetCF = CFrame.new(targetPos) * CFrame.Angles(0, yaw, 0)
-            m.CFrame = m.CFrame:Lerp(targetCF, 0.45)
+            m.CFrame = m.CFrame:Lerp(targetCF, 0.55)
             m.AssemblyLinearVelocity = Vector3.zero
             m.AssemblyAngularVelocity = Vector3.zero
             local jp = tonumber(pilotCtrl.jp) or 0
@@ -1124,7 +1123,6 @@ local function runAlt()
             m.CFrame = SKY_HOLD_CFRAME m.AssemblyLinearVelocity = Vector3.zero m.AssemblyAngularVelocity = Vector3.zero return
         end
 
-        -- CARRY: ANCHORED=FALSE, SIFIR DONMA, AYAK ALTINDA YATAY TAKIP
         if carryOn then
             stopFling()
             m.Anchored = false
