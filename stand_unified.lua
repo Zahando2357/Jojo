@@ -6,7 +6,7 @@ repeat task.wait() until Players.LocalPlayer
 local lp = Players.LocalPlayer
 local OWNER = "Sametreyiz_W0W"
 local ALT = "TheAX660"
-local SCRIPT_VER = "2026.12.27.r32"
+local SCRIPT_VER = "2026.12.27.r33"
 
 local BASE = "https://standout-ac823-default-rtdb.europe-west1.firebasedatabase.app"
 local PATH = "sc_9vK3mQx7LpT2wRz5Nb8Y"
@@ -87,6 +87,7 @@ local function runOwner()
     local antiAfkOn = false
     local S = {ping = 0, lastSend = 0, joinOk = nil, lastJoin = 0, altN = nil, altChange = 0, altInfo = nil}
     local standOn, mode, punchId = false, "none", "0"
+    local freezeOn = false
     local punchWindowUntil = 0
     local sent, failed = nil, false
     local mimicOn, emoteSig, emoteMsg = false, "", "kapali"
@@ -116,6 +117,8 @@ local function runOwner()
     local fastJoinOn = false
     local lowLatencyOn = true
     local leadMs = 120
+    local earlyLeadOn = false
+    local earlyLeadStuds = 12
     local attackModeOn, attackActive = false, false
     local selectedTool = ""
     local jumpId = "0"
@@ -177,96 +180,10 @@ local function runOwner()
         if type(loadedState.fastJoinOn) == "boolean" then fastJoinOn = loadedState.fastJoinOn end
         if type(loadedState.lowLatencyOn) == "boolean" then lowLatencyOn = loadedState.lowLatencyOn end
         if type(loadedState.leadMs) == "number" then leadMs = math.clamp(loadedState.leadMs, 0, 600) end
+        if type(loadedState.earlyLeadOn) == "boolean" then earlyLeadOn = loadedState.earlyLeadOn end
+        if type(loadedState.earlyLeadStuds) == "number" then earlyLeadStuds = math.clamp(loadedState.earlyLeadStuds, 2, 40) end
         if type(loadedState.attackModeOn) == "boolean" then attackModeOn = loadedState.attackModeOn end
         if type(loadedState.selectedTool) == "string" then selectedTool = loadedState.selectedTool end
-    end
-
-    -- ========================================================================
-    -- PILOT KUKLA ISKELETI (SADECE PILOT ACIKKEN VAR, KAPATILINCA YOK OLUR)
-    -- ========================================================================
-    local skelModel, skelRoot, skelHum, skelRig = nil, nil, nil, nil
-    local pilotJumpPulse, lastPilotJumpState, pilotAnchorCF = 0, false, nil
-
-    local function desiredSkelRig()
-        return (S.altInfo and S.altInfo.rig == "R6") and "R6" or "R15"
-    end
-
-    local function destroySkeleton()
-        if skelModel then pcall(function() skelModel:Destroy() end) end
-        skelModel, skelRoot, skelHum, skelRig = nil, nil, nil, nil
-    end
-
-    local function createSkeletonAt(cf)
-        destroySkeleton()
-        local wantRig = desiredSkelRig()
-        skelRig = wantRig
-
-        local m = Instance.new("Model")
-        m.Name = "StandPilotSkeleton"
-
-        local hrp = Instance.new("Part")
-        hrp.Name = "HumanoidRootPart"
-        hrp.Size = Vector3.new(2, 2, 1)
-        hrp.Transparency = 1
-        hrp.CanCollide = false
-        hrp.Anchored = false
-        hrp.CFrame = cf
-        hrp.Parent = m
-
-        local head = Instance.new("Part")
-        head.Name = "Head"
-        head.Size = Vector3.new(1.2, 1.2, 1.2)
-        head.Transparency = 1
-        head.CanCollide = false
-        head.CFrame = cf * CFrame.new(0, 1.5, 0)
-        head.Parent = m
-
-        local w = Instance.new("WeldConstraint")
-        w.Part0 = hrp
-        w.Part1 = head
-        w.Parent = hrp
-
-        local hum = Instance.new("Humanoid")
-        hum.RigType = (wantRig == "R6") and Enum.HumanoidRigType.R6 or Enum.HumanoidRigType.R15
-        hum.HipHeight = (wantRig == "R6") and 0 or 2
-        hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
-        hum.WalkSpeed = math.clamp(carrySpeed, 16, 65)
-        hum.JumpPower = 50
-        hum.Parent = m
-
-        m.PrimaryPart = hrp
-        m.Parent = workspace
-
-        skelModel, skelRoot, skelHum = m, hrp, hum
-        return m, hrp, hum
-    end
-
-    local function isPilotActive() return standOn and piloting end
-
-    local function samplePilotFrame()
-        if not isPilotActive() or not skelRoot or not skelHum then return false end
-        local char = lp.Character
-        local myHum = char and char:FindFirstChildOfClass("Humanoid")
-        local md = myHum and myHum.MoveDirection or Vector3.zero
-        local isJump = myHum and myHum.Jump or false
-        if isJump and not lastPilotJumpState then pilotJumpPulse = pilotJumpPulse + 1 end
-        lastPilotJumpState = isJump
-
-        skelHum.WalkSpeed = math.clamp(carrySpeed, 16, 65)
-        skelHum:Move(md, false)
-        if isJump then skelHum.Jump = true end
-
-        local pos = skelRoot.Position
-        local _, yaw, _ = skelRoot.CFrame:ToEulerAnglesYXZ()
-        return {
-            on = true,
-            rig = skelRig,
-            px = math.floor(pos.X * 100) / 100,
-            py = math.floor(pos.Y * 100) / 100,
-            pz = math.floor(pos.Z * 100) / 100,
-            yaw = math.floor(yaw * 1000) / 1000,
-            jp = pilotJumpPulse,
-        }
     end
 
     local lastJumpPulse, lastJumpSeen = 0, false
@@ -296,12 +213,43 @@ local function runOwner()
         if mimicOn then emoteMsg = "taklit ACIK" captureMimic() else emoteSig = "" emoteMsg = "kapali" end
     end
 
+    local pilotJumpPulse, lastPilotJumpState = 0, false
+    local function isPilotActive() return standOn and piloting and not freezeOn end
+    local function samplePilotFrame()
+        local char = lp.Character local hum = char and char:FindFirstChildOfClass("Humanoid") local cam = workspace.CurrentCamera
+        local md = hum and hum.MoveDirection or Vector3.zero
+        local isJump = hum and hum.Jump or false
+        if isJump and not lastPilotJumpState then pilotJumpPulse = pilotJumpPulse + 1 end
+        lastPilotJumpState = isJump
+        local worldMove = Vector3.zero
+        if md.Magnitude > 0.02 and cam then
+            local fwd = Vector3.new(cam.CFrame.LookVector.X, 0, cam.CFrame.LookVector.Z)
+            local right = Vector3.new(cam.CFrame.RightVector.X, 0, cam.CFrame.RightVector.Z)
+            fwd = fwd.Magnitude > 0.01 and fwd.Unit or Vector3.new(0, 0, -1)
+            right = right.Magnitude > 0.01 and right.Unit or Vector3.new(1, 0, 0)
+            local rel = cam.CFrame:VectorToObjectSpace(md)
+            worldMove = (fwd * (-rel.Z) + right * rel.X)
+            if worldMove.Magnitude > 1 then worldMove = worldMove.Unit end
+        elseif md.Magnitude > 0.02 then worldMove = md.Unit end
+        local lookVec = Vector3.new(0, 0, -1)
+        if cam then local lv = Vector3.new(cam.CFrame.LookVector.X, 0, cam.CFrame.LookVector.Z) if lv.Magnitude > 0.01 then lookVec = lv.Unit end end
+        return {on = true, mx = math.floor(worldMove.X * 1000) / 1000, mz = math.floor(worldMove.Z * 1000) / 1000, lx = math.floor(lookVec.X * 1000) / 1000, lz = math.floor(lookVec.Z * 1000) / 1000, jp = pilotJumpPulse, st = workspace:GetServerTimeNow()}
+    end
+
     local function getOwnerPingVelocity()
-        local root = lp.Character and lp.Character:FindFirstChild("HumanoidRootPart")
+        local char = lp.Character
+        local root = char and char:FindFirstChild("HumanoidRootPart")
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
         local v = root and root.AssemblyLinearVelocity or Vector3.zero
+        local md = hum and hum.MoveDirection or Vector3.zero
         local altPing = (S.altInfo and tonumber(S.altInfo.ping)) or S.ping
         local effPing = lowLatencyOn and (math.max(S.ping, altPing) + leadMs) or S.ping
-        return {vx = math.floor(v.X * 10) / 10, vy = math.floor(v.Y * 10) / 10, vz = math.floor(v.Z * 10) / 10, ping = S.ping, altPing = altPing, effPing = effPing, leadMs = leadMs, ll = lowLatencyOn}
+        return {
+            vx = math.floor(v.X * 10) / 10, vy = math.floor(v.Y * 10) / 10, vz = math.floor(v.Z * 10) / 10,
+            mx = math.floor(md.X * 100) / 100, mz = math.floor(md.Z * 100) / 100,
+            ping = S.ping, altPing = altPing, effPing = effPing, leadMs = leadMs, ll = lowLatencyOn,
+            el = earlyLeadOn, es = earlyLeadStuds,
+        }
     end
 
     local function stateString() return (standOn and "1" or "0") .. "|" .. (standOn and mode or "none") .. "|" .. punchId end
@@ -313,27 +261,27 @@ local function runOwner()
             local e = mimicOn and captureMimic() or false
             local pFlag = isPilotActive()
             local pc = pFlag and samplePilotFrame() or false
-            local crFlag = (standOn and carryOn and not pFlag) and true or false
+            local crFlag = (standOn and carryOn and not pFlag and not freezeOn) and true or false
             local eqTool = (standOn and attackModeOn) and selectedTool or ""
-            local atkOn = (standOn and attackModeOn and attackActive) and true or false
+            local atkOn = (standOn and attackModeOn and attackActive and not freezeOn) and true or false
             if atkOn then atkPulse = (atkPulse + 1) % 1000000 end
             local punchActive = tick() < punchWindowUntil
             local spMode = SPIN_MODES[spinIdx] or "null_fall"
             local pv = getOwnerPingVelocity()
-            local key = c .. "#" .. (e and e.seq or "off")
+            local key = c .. "#" .. (e and e.seq or "off") .. "#" .. tostring(freezeOn)
                 .. "#" .. tostring(flingOn) .. "," .. tostring(flingForce) .. "," .. tostring(flingHeavy) .. "," .. tostring(aimbotOn) .. "," .. tostring(aimbotRange) .. "," .. tostring(lockTargetOn) .. "," .. tostring(punchActive) .. "," .. flingMethod .. "," .. flingProfile .. "," .. spMode
                 .. "#" .. tostring(pFlag) .. "#" .. tostring(crFlag) .. "#" .. carryMethod .. "#" .. tostring(math.floor(carryOffsetY * 100) / 100) .. "#" .. tostring(carrySpeed) .. "#" .. tostring(carryWalkMode) .. "#" .. tostring(carryAdjusting)
                 .. "#" .. tostring(antiAfkOn)
-                .. "#" .. (pc and (pc.px .. "," .. pc.py .. "," .. pc.pz .. "," .. pc.yaw .. "," .. pc.jp) or "0")
-                .. "#" .. pv.vx .. "," .. pv.vy .. "," .. pv.vz .. "," .. pv.effPing .. "," .. tostring(lowLatencyOn) .. "," .. tostring(leadMs)
+                .. "#" .. (pc and (pc.mx .. "," .. pc.mz .. "," .. pc.lx .. "," .. pc.lz .. "," .. pc.jp) or "0")
+                .. "#" .. pv.vx .. "," .. pv.vy .. "," .. pv.vz .. "," .. pv.effPing .. "," .. tostring(lowLatencyOn) .. "," .. tostring(leadMs) .. "," .. tostring(earlyLeadOn) .. "," .. tostring(earlyLeadStuds)
                 .. "#" .. jumpId .. "#" .. tostring(resetPulse) .. "#" .. eqTool .. "#" .. tostring(atkOn) .. "#" .. tostring(atkPulse)
-            local pilotDue = pFlag and (tick() - lastPilotSend >= 0.03)
+            local pilotDue = pFlag and (tick() - lastPilotSend >= 0.015)
             if key ~= sent or pilotDue then
                 local t0 = tick()
                 local ok, r = pcall(req, {
                     Url = ENDPOINT, Method = "PUT", Headers = {["Content-Type"] = "application/json"},
                     Body = HS:JSONEncode({
-                        c = c, e = e or false,
+                        c = c, e = e or false, fr = freezeOn,
                         f = {on = flingOn, pw = flingForce, hv = flingHeavy, ab = aimbotOn, ar = aimbotRange, lt = lockTargetOn, pa = punchActive, fm = flingMethod, fp = flingProfile, sp = spMode},
                         pl = pFlag, cr = crFlag, cm = carryMethod, cy = carryOffsetY, cs = carrySpeed, cw = carryWalkMode, cf = false, ca = carryAdjusting,
                         afk = antiAfkOn,
@@ -344,7 +292,7 @@ local function runOwner()
                 if ok and r and r.StatusCode == 200 then sent = key lastPilotSend = tick() failed = false S.ping = math.floor((tick() - t0) * 1000) S.lastSend = tick()
                 else failed = true task.wait(0.5) end
             end
-            task.wait(lowLatencyOn and (pFlag and 0.02 or 0.035) or (pFlag and 0.04 or 0.06))
+            task.wait(lowLatencyOn and (pFlag and 0.015 or 0.03) or (pFlag and 0.03 or 0.06))
         end
     end)
 
@@ -409,11 +357,13 @@ local function runOwner()
         l.Text, l.ZIndex, l.Parent = text, 50, parent return l
     end
 
-    local g1 = Instance.new("Frame") g1.BackgroundTransparency, g1.Size = 1, UDim2.new(0, 192, 0, 44)
-    g1.Position, g1.ZIndex, g1.Parent = deserializeUDim2(savedPos.g1) or UDim2.new(1, -210, 0.18, 0), 20, gui
-    local standBtn = mk(g1, "Stand", UDim2.new(0, 94, 1, 0), UDim2.new(0, 0, 0, 0))
-    local lockMain = mk(g1, "🔓", UDim2.new(0, 46, 1, 0), UDim2.new(0, 100, 0, 0))
-    local gearBtn = mk(g1, "⚙", UDim2.new(0, 40, 1, 0), UDim2.new(0, 152, 0, 0)) gearBtn.BackgroundColor3 = Color3.fromRGB(30, 100, 220)
+    -- Ana menü: Stand + ❄️ Freeze + Kilit + Ayarlar
+    local g1 = Instance.new("Frame") g1.BackgroundTransparency, g1.Size = 1, UDim2.new(0, 240, 0, 44)
+    g1.Position, g1.ZIndex, g1.Parent = deserializeUDim2(savedPos.g1) or UDim2.new(1, -258, 0.18, 0), 20, gui
+    local standBtn = mk(g1, "Stand", UDim2.new(0, 88, 1, 0), UDim2.new(0, 0, 0, 0))
+    local freezeBtn = mk(g1, "❄️", UDim2.new(0, 46, 1, 0), UDim2.new(0, 94, 0, 0))
+    local lockMain = mk(g1, "🔓", UDim2.new(0, 46, 1, 0), UDim2.new(0, 146, 0, 0))
+    local gearBtn = mk(g1, "⚙", UDim2.new(0, 40, 1, 0), UDim2.new(0, 198, 0, 0)) gearBtn.BackgroundColor3 = Color3.fromRGB(30, 100, 220)
 
     local defs = {{"barrage", "Barrage", 0.25}, {"kick", "Kick Barrage", 0.31}, {"block", "Block", 0.37}, {"punch", "Heavy Punch", 0.43}, {"emote", "Emote", 0.49}, {"pilot", "Pilot", 0.55}, {"carry", "Carry", 0.61}}
     local btns, grp = {}, {}
@@ -471,7 +421,7 @@ local function runOwner()
 
     local scroll = Instance.new("ScrollingFrame") scroll.Size, scroll.Position = UDim2.new(1, -8, 1, -42), UDim2.new(0, 4, 0, 38)
     scroll.BackgroundTransparency, scroll.BorderSizePixel = 1, 0 scroll.ScrollBarThickness, scroll.ScrollingDirection = 6, Enum.ScrollingDirection.Y
-    scroll.CanvasSize, scroll.ZIndex, scroll.Parent = UDim2.new(0, 0, 0, 1160), 45, settingsFrame
+    scroll.CanvasSize, scroll.ZIndex, scroll.Parent = UDim2.new(0, 0, 0, 1260), 45, settingsFrame
 
     local eyeCallbacks = {}
     local function addToggleRow(y, text, key, getFn, toggleFn)
@@ -496,7 +446,7 @@ local function runOwner()
     addToggleRow(220, "Aimbot", "aimbot", function() return aimbotOn end, function() aimbotOn = not aimbotOn sent = nil refresh() if saveState then saveState() end end)
     addToggleRow(252, "Hedefe Kitlen", "lock", function() return lockTargetOn end, function() lockTargetOn = not lockTargetOn sent = nil refresh() if saveState then saveState() end end)
 
-    local function numberRow(y, text, getVal, setVal, stepGetter, fmt, extraStepBox, presets)
+    local function numberRow(y, text, getVal, setVal, stepGetter, fmt, extraStepBox, presets, skipSync)
         label(scroll, text, y)
         local minus = mk2(scroll, "-50", UDim2.new(0, 44, 0, 32), UDim2.new(0, 10, 0, y + 20), Color3.fromRGB(125, 45, 45))
         local box = Instance.new("TextBox")
@@ -532,6 +482,7 @@ local function runOwner()
             return stepGetter()
         end
         local function show(force)
+            if skipSync and not force then return end
             if force or not box:IsFocused() then box.Text = fmt(getVal()) end
             if sBox and (force or not sBox:IsFocused()) then
                 sBox.Text = tostring(extraStepBox.get())
@@ -573,7 +524,7 @@ local function runOwner()
     end
 
     local showAimRange = numberRow(286, "Aimbot Mesafesi", function() return aimbotRange end, function(v) aimbotRange = math.clamp(v, 1, 50) end, function() return 1 end, function(v) return tostring(math.floor(v)) end)
-    local showForce = numberRow(344, "Fling (klavye / -50 / +50 / adim)", function() return flingForce end, function(v) flingForce = math.max(1, v) end, function() return flingStep end, function(v) return tostring(math.floor(v)) end, {get = function() return flingStep end, set = function(v) flingStep = math.max(1, v) end}, {250, 500, 1000, 2500})
+    local showForce = numberRow(344, "Fling (klavye / -50 / +50 / adim)", function() return flingForce end, function(v) flingForce = math.max(1, v) end, function() return flingStep end, function(v) return tostring(math.floor(v)) end, {get = function() return flingStep end, set = function(v) flingStep = math.max(1, v) end}, {250, 500, 1000, 2500}, true)
     local showHeavy = numberRow(434, "HEAVY (yogunluk)", function() return flingHeavy end, function(v) flingHeavy = math.max(1, v) end, function() return 50 end, function(v) return tostring(math.floor(v)) end)
 
     label(scroll, "— CARRY AYARLARI —", 496)
@@ -581,20 +532,22 @@ local function runOwner()
     addToggleRow(552, "Carry Yurume Modu", "carrywalk", function() return carryWalkMode end, function() carryWalkMode = not carryWalkMode sent = nil refresh() if saveState then saveState() end end)
     local showCarrySpeed = numberRow(586, "Carry Hizi (Speed)", function() return carrySpeed end, function(v) carrySpeed = math.clamp(v, 4, 150) end, function() return 4 end, function(v) return tostring(math.floor(v)) end)
 
-    label(scroll, "— KARAKTER & SUNUCU —", 648)
+    label(scroll, "— GECIKME & ERKEN MUDAHALE —", 648)
     addToggleRow(672, "Anti-AFK (Kapali)", "antiafk", function() return antiAfkOn end, function() antiAfkOn = not antiAfkOn sent = nil refresh() if saveState then saveState() end end)
     addToggleRow(704, "Hizli Sunucu (0.1s)", "fastjoin", function() return fastJoinOn end, function() fastJoinOn = not fastJoinOn refresh() if saveState then saveState() end end)
     addToggleRow(736, "Dusuk Gecikme", "lowlat", function() return lowLatencyOn end, function() lowLatencyOn = not lowLatencyOn sent = nil refresh() if saveState then saveState() end end)
     local showLead = numberRow(768, "Gecikme Onceden Gelme (ms)", function() return leadMs end, function(v) leadMs = math.clamp(v, 0, 600) end, function() return 20 end, function(v) return tostring(math.floor(v)) end)
     local leadDefaultBtn = mk2(scroll, "Default (120ms)", UDim2.new(1, -20, 0, 28), UDim2.new(0, 10, 0, 824), Color3.fromRGB(65, 65, 78))
+    addToggleRow(860, "Erken Mudahale (Onde Yurur)", "earlylead", function() return earlyLeadOn end, function() earlyLeadOn = not earlyLeadOn sent = nil refresh() if saveState then saveState() end end)
+    local showEarlyStuds = numberRow(892, "Erken Mudahale Mesafesi (stud)", function() return earlyLeadStuds end, function(v) earlyLeadStuds = math.clamp(v, 2, 40) end, function() return 2 end, function(v) return tostring(math.floor(v)) end)
 
-    label(scroll, "— ATTACK MODE —", 860)
-    addToggleRow(884, "Attack Mode", "attack", function() return attackModeOn end, function() attackModeOn = not attackModeOn if not attackModeOn then attackActive = false selectedTool = "" end sent = nil refresh() rebuildInventory() if saveState then saveState() end end)
+    label(scroll, "— ATTACK MODE —", 956)
+    addToggleRow(980, "Attack Mode", "attack", function() return attackModeOn end, function() attackModeOn = not attackModeOn if not attackModeOn then attackActive = false selectedTool = "" end sent = nil refresh() rebuildInventory() if saveState then saveState() end end)
 
-    local jumpBtn = mk2(scroll, "Jump", UDim2.new(1, -20, 0, 36), UDim2.new(0, 10, 0, 924), Color3.fromRGB(0, 120, 170))
-    local resetBtn = mk2(scroll, "Reset (Yan Hesap)", UDim2.new(1, -20, 0, 36), UDim2.new(0, 10, 0, 968), Color3.fromRGB(185, 45, 45))
-    local rejoinBtn = mk2(scroll, "Stand Rejoin + Guncelle (Ayni Sunucu)", UDim2.new(1, -20, 0, 36), UDim2.new(0, 10, 0, 1012), Color3.fromRGB(35, 115, 200))
-    local clearSaveBtn = mk2(scroll, "Kaydi Sifirla (Tus & Ayar)", UDim2.new(1, -20, 0, 34), UDim2.new(0, 10, 0, 1056), Color3.fromRGB(95, 45, 45))
+    local jumpBtn = mk2(scroll, "Jump", UDim2.new(1, -20, 0, 36), UDim2.new(0, 10, 0, 1020), Color3.fromRGB(0, 120, 170))
+    local resetBtn = mk2(scroll, "Reset (Yan Hesap)", UDim2.new(1, -20, 0, 36), UDim2.new(0, 10, 0, 1064), Color3.fromRGB(185, 45, 45))
+    local rejoinBtn = mk2(scroll, "Stand Rejoin + Guncelle (Ayni Sunucu)", UDim2.new(1, -20, 0, 36), UDim2.new(0, 10, 0, 1108), Color3.fromRGB(35, 115, 200))
+    local clearSaveBtn = mk2(scroll, "Kaydi Sifirla (Tus & Ayar)", UDim2.new(1, -20, 0, 34), UDim2.new(0, 10, 0, 1152), Color3.fromRGB(95, 45, 45))
 
     registerFloat("fling", "Fling", 0, function() return flingOn end, function() flingOn = not flingOn sent = nil refresh() end)
     registerFloat("aimbot", "Aimbot", 1, function() return aimbotOn end, function() aimbotOn = not aimbotOn sent = nil refresh() end)
@@ -603,7 +556,8 @@ local function runOwner()
     registerFloat("antiafk", "Anti-AFK", 4, function() return antiAfkOn end, function() antiAfkOn = not antiAfkOn sent = nil refresh() end)
     registerFloat("fastjoin", "Hizli 0.1s", 5, function() return fastJoinOn end, function() fastJoinOn = not fastJoinOn refresh() end)
     registerFloat("lowlat", "Dusuk Gecikme", 6, function() return lowLatencyOn end, function() lowLatencyOn = not lowLatencyOn sent = nil refresh() end)
-    registerFloat("attack", "Attack Mode", 7, function() return attackModeOn end, function() attackModeOn = not attackModeOn sent = nil refresh() end)
+    registerFloat("earlylead", "Erken Mudahale", 7, function() return earlyLeadOn end, function() earlyLeadOn = not earlyLeadOn sent = nil refresh() end)
+    registerFloat("attack", "Attack Mode", 8, function() return attackModeOn end, function() attackModeOn = not attackModeOn sent = nil refresh() end)
 
     saveState = function()
         if not writefile then return end
@@ -638,6 +592,8 @@ local function runOwner()
             fastJoinOn = fastJoinOn,
             lowLatencyOn = lowLatencyOn,
             leadMs = leadMs,
+            earlyLeadOn = earlyLeadOn,
+            earlyLeadStuds = earlyLeadStuds,
             attackModeOn = attackModeOn,
             selectedTool = selectedTool,
         }
@@ -645,62 +601,36 @@ local function runOwner()
     end
 
     -- ========================================================================
-    -- PILOT KAMERA: SADECE PILOT ACIKKEN ISKELETE GECER, KAPANINCA GERI DONER
+    -- PILOT VIEW: KAMERA DOGRUDAN THEAX660 KARAKTERINE (VIEW KOMUTU)
     -- ========================================================================
     local lastCamPilotState = false
+    local function findAltHum()
+        local altPlr = Players:FindFirstChild(ALT)
+        local c = altPlr and altPlr.Character or workspace:FindFirstChild(ALT)
+        return c and c:FindFirstChildOfClass("Humanoid")
+    end
     local function updateCameraFocus()
         local cam = workspace.CurrentCamera
         if not cam then return end
         local active = isPilotActive()
-        local char = lp.Character
-        local root = char and char:FindFirstChild("HumanoidRootPart")
-        local myHum = char and char:FindFirstChildOfClass("Humanoid")
+        local myHum = lp.Character and lp.Character:FindFirstChildOfClass("Humanoid")
 
         if active then
-            if not lastCamPilotState then
-                lastCamPilotState = true
-                if root then
-                    pilotAnchorCF = root.CFrame
-                    root.Anchored = true
-                    root.AssemblyLinearVelocity = Vector3.zero
-                    root.AssemblyAngularVelocity = Vector3.zero
-                    local _, sRoot, sHum = createSkeletonAt(root.CFrame * CFrame.new(0, 0, -4))
-                    cam.CameraType = Enum.CameraType.Custom
-                    cam.CameraSubject = sHum
-                    sRoot.AssemblyLinearVelocity = Vector3.zero
-                end
-            else
-                if root and pilotAnchorCF then
-                    root.Anchored = true
-                    root.AssemblyLinearVelocity = Vector3.zero
-                    root.AssemblyAngularVelocity = Vector3.zero
-                    root.CFrame = pilotAnchorCF
-                end
-                if skelHum and cam.CameraSubject ~= skelHum then
-                    cam.CameraType = Enum.CameraType.Custom
-                    cam.CameraSubject = skelHum
-                end
+            lastCamPilotState = true
+            local altHum = findAltHum()
+            cam.CameraType = Enum.CameraType.Custom
+            if altHum and cam.CameraSubject ~= altHum then
+                cam.CameraSubject = altHum
             end
         elseif lastCamPilotState then
             lastCamPilotState = false
-            pilotAnchorCF = nil
-            destroySkeleton()
-            if root then
-                root.Anchored = false
-                root.AssemblyLinearVelocity = Vector3.zero
-                root.AssemblyAngularVelocity = Vector3.zero
-            end
             cam.CameraType = Enum.CameraType.Custom
             if myHum then cam.CameraSubject = myHum end
         end
     end
 
     local cameraConn = RS.RenderStepped:Connect(function()
-        if not alive() then
-            cameraConn:Disconnect()
-            destroySkeleton()
-            return
-        end
+        if not alive() then cameraConn:Disconnect() return end
         updateCameraFocus()
         if atkDock.Visible then
             local anchor = lockGroup.Visible and lockGroup or g1
@@ -739,7 +669,7 @@ local function runOwner()
         local l3 = "Oyuncu: " .. (pMax > 0 and (pCnt .. "/" .. pMax .. fullTag) or "bekliyor")
         local altOn = S.altChange > 0 and tick() - S.altChange < 9
         local l4 = altOn and S.altInfo and ("Yan hesap: BAGLI (" .. tostring(S.altInfo.rig) .. ")") or "Yan hesap: YOK"
-        local l5 = "Pilot: " .. (piloting and ("KUKLA " .. desiredSkelRig()) or "kapali") .. " | Carry: " .. (carryOn and ("Y " .. string.format("%.2f", carryOffsetY)) or "kapali")
+        local l5 = "Freeze: " .. (freezeOn and "ACIK" or "kapali") .. " | Pilot: " .. (piloting and "VIEW" or "kapali") .. " | Erken: " .. (earlyLeadOn and (earlyLeadStuds .. "st") or "kapali")
         local l6 = "AFK: " .. (antiAfkOn and "ACIK" or "KAPALI") .. " | Fling: " .. tostring(math.floor(flingForce))
         return l1 .. "\n" .. l2 .. "\n" .. l3 .. "\n" .. l4 .. "\n" .. l5 .. "\n" .. l6 .. "\n" .. verStatusLine()
     end
@@ -749,7 +679,7 @@ local function runOwner()
         settingsFrame.Visible = settingsOpen gearBtn.BackgroundColor3 = settingsOpen and Color3.fromRGB(60, 140, 255) or Color3.fromRGB(30, 100, 220)
         hideLocksBtn.Text = hideLocks and "GIZLI" or "GORUNUR" hideLocksBtn.BackgroundColor3 = hideLocks and ON_COLOR or OFF_COLOR
         setRowVisual("fling", flingOn) setRowVisual("aimbot", aimbotOn) setRowVisual("lock", lockTargetOn) setRowVisual("carrywalk", carryWalkMode)
-        setRowVisual("antiafk", antiAfkOn) setRowVisual("fastjoin", fastJoinOn) setRowVisual("lowlat", lowLatencyOn) setRowVisual("attack", attackModeOn)
+        setRowVisual("antiafk", antiAfkOn) setRowVisual("fastjoin", fastJoinOn) setRowVisual("lowlat", lowLatencyOn) setRowVisual("earlylead", earlyLeadOn) setRowVisual("attack", attackModeOn)
         flingModeBtn.Text = (flingMethod == "iy") and "IY FLING" or "OLD METHOD"
         flingProfileBtn.Text = (flingProfile == "impulse") and "IMPULSE RAM" or "SPIN RAM"
         spinModeBtn.Text = string.upper(currentSpin())
@@ -757,15 +687,16 @@ local function runOwner()
         carryMethodBtn.BackgroundColor3 = (carryMethod == "sync") and Color3.fromRGB(0, 155, 130) or Color3.fromRGB(40, 110, 175)
         syncFloats()
         if not settingsOpen then return end
-        showAimRange(false) showForce(false) showHeavy(false) showCarrySpeed(false) showLead(false)
+        showAimRange(false) showHeavy(false) showCarrySpeed(false) showLead(false) showEarlyStuds(false)
     end
     refresh = function()
         standBtn.BackgroundColor3 = standOn and ON_COLOR or OFF_COLOR standBtn.Text = failed and "HATA" or "Stand"
+        freezeBtn.BackgroundColor3 = freezeOn and Color3.fromRGB(40, 165, 255) or OFF_COLOR
         lockMain.Text = lockedMain and "🔒" or "🔓" lockMain.Visible = not hideLocks lockGroup.Text = lockedGroup and "🔒" or "🔓"
         for _, b in ipairs(grp) do b.Visible = standOn end
         if btns.kick then btns.kick.Visible = standOn and not altIsR6() end
         if btns.pilot then btns.pilot.Visible = standOn end if btns.carry then btns.carry.Visible = standOn end
-        carryCtrlGroup.Visible = standOn and carryOn
+        carryCtrlGroup.Visible = standOn and carryOn and not freezeOn
         lockGroup.Visible = standOn and not hideLocks atkDock.Visible = standOn and attackModeOn
         attackBtn.BackgroundColor3 = attackActive and ON_COLOR or OFF_COLOR
         invHeader.Text = invCollapsed and "Envanter [+]" or "Envanter [-]" invScroll.Visible = not invCollapsed
@@ -784,7 +715,8 @@ local function runOwner()
 
     local function setMode(m) mode = (mode == m) and "none" or m refresh() end
     local function isGroupLocked() return lockedGroup end
-    makeDraggable(standBtn, g1, function() return lockedMain end, function() standOn = not standOn if not standOn then mode, piloting, carryOn, carryAdjusting, mimicOn, emoteSig, emoteMsg, attackActive = "none", false, false, false, false, "", "kapali", false end refresh() end, "g1")
+    makeDraggable(standBtn, g1, function() return lockedMain end, function() standOn = not standOn if not standOn then mode, piloting, carryOn, carryAdjusting, mimicOn, emoteSig, emoteMsg, attackActive, freezeOn = "none", false, false, false, false, "", "kapali", false, false end refresh() end, "g1")
+    bindTap(freezeBtn, function() freezeOn = not freezeOn sent = nil refresh() end)
     bindTap(lockMain, function() lockedMain = not lockedMain refresh() saveState() end)
     bindTap(gearBtn, function() settingsOpen = not settingsOpen refresh() end)
     makeDraggable(sTitle, settingsFrame, function() return false end, function() end, "settingsFrame")
@@ -801,7 +733,7 @@ local function runOwner()
     bindTap(clearSaveBtn, function()
         pcall(function() if delfile and isfile and isfile(STATE_FILE) then delfile(STATE_FILE) end end)
         savedPos = {} floatVis = {} lockedMain = false lockedGroup = false hideLocks = false collapsed = false invCollapsed = false
-        g1.Position = UDim2.new(1, -210, 0.18, 0)
+        g1.Position = UDim2.new(1, -258, 0.18, 0)
         lockGroup.Position = UDim2.new(1, -188, 0.25, 0)
         settingsFrame.Position = UDim2.new(0.5, -170, 0.18, 0)
         for _, d in ipairs(defs) do if btns[d[1]] then btns[d[1]].Position = UDim2.new(1, -134, d[3], 0) end end
@@ -906,6 +838,7 @@ local function runAlt()
     local SKY_HOLD_CFRAME = CFrame.new(31337, 30000, 31337)
 
     local on, mode, punching = false, "none", false
+    local freezeOn = false
     local punchWindowUntil = 0
     local lastPunch, lastN, lastC, lastReset = nil, -1, nil, nil
     local emoteNote = ""
@@ -916,8 +849,9 @@ local function runAlt()
     local carryMethod, carryOffsetY, carrySpeed, carryWalkMode, carryAdjusting = "normal", 0, 24, true, false
     local altAntiAfkOn = false
     local lowLatencyOn, leadMs = true, 120
+    local earlyLeadOn, earlyLeadStuds = false, 12
     local altPing = 0
-    local ownerVel = {vx = 0, vy = 0, vz = 0, ping = 0, effPing = 0, leadMs = 120}
+    local ownerVel = {vx = 0, vy = 0, vz = 0, mx = 0, mz = 0, ping = 0, effPing = 0, leadMs = 120}
     local pilotCtrl, lastPilotJumpPulse = nil, nil
     local equippedName, attackActive, lastAtkPulse = "", false, nil
 
@@ -935,6 +869,7 @@ local function runAlt()
                 if altNoFallConn then altNoFallConn:Disconnect() altNoFallConn = nil end
                 return
             end
+            if freezeOn then return end
             local v = root.AssemblyLinearVelocity
             if v.Y < -65 then root.AssemblyLinearVelocity = Vector3.new(v.X, -42, v.Z) end
             if hum then pcall(function() hum:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, false) end) end
@@ -987,19 +922,19 @@ local function runAlt()
         local rig = trackRig or "R15" tr:Play(0.1, 1, speedOf(name)) local after = FREEZE_AFTER[rig] and FREEZE_AFTER[rig][name]
         if after then freezeToken[name] = (freezeToken[name] or 0) + 1 local tok = freezeToken[name] task.delay(after, function() if freezeToken[name] == tok and tr.IsPlaying then local pos = tr.TimePosition pcall(function() tr:AdjustSpeed(0) tr.TimePosition = pos end) end end) end
     end
-    local function desired() if not on then return nil end if mode == "barrage" then return "barrage" end if mode == "kick" and tracks.kick then return "kick" end if mode == "block" then return "block" end if mimicEnabled then return nil end return "idle" end
+    local function desired() if not on or freezeOn then return nil end if mode == "barrage" then return "barrage" end if mode == "kick" and tracks.kick then return "kick" end if mode == "block" then return "block" end if mimicEnabled then return nil end return "idle" end
     local function syncAnims()
         if resolvedAll and lp.Character then local rig = myRig() if rig and (lp.Character ~= trackChar or trackRig ~= rig or not next(tracks)) then pcall(loadTracks, rig) end end
-        if mimicEnabled and on and mode == "none" and not punching and lastMimicData then applyMimicFrame(lastMimicData) elseif not mimicEnabled and next(mimicTracks) then stopEmote() end
+        if mimicEnabled and on and not freezeOn and mode == "none" and not punching and lastMimicData then applyMimicFrame(lastMimicData) elseif not mimicEnabled and next(mimicTracks) then stopEmote() end
         if punching then return end local want = desired()
         for name, tr in pairs(tracks) do if name == want then if not tr.IsPlaying then playTrack(name, tr) end elseif tr.IsPlaying then tr:Stop(0.1) end end
     end
     task.spawn(function() while alive() do task.wait(0.08) syncAnims() end for _, t in pairs(tracks) do pcall(function() t:Stop(0) end) end stopEmote() end)
 
     local function doPunch()
-        if punching or not on then return end punching = true punchWindowUntil = tick() + 1.1 stopEmote()
+        if punching or not on or freezeOn then return end punching = true punchWindowUntil = tick() + 1.1 stopEmote()
         for name, t in pairs(tracks) do if name ~= "punch" and t.IsPlaying then t:Stop(0.05) end end
-        local tr = tracks.punch if tr then tr:Play(0.05, 1, speedOf("punch")) local t0 = tick() task.wait(0.3) repeat task.wait(0.03) until not tr.IsPlaying or not on or tick() - t0 > 4 pcall(function() tr:Stop(0.1) end) else task.wait(0.6) end
+        local tr = tracks.punch if tr then tr:Play(0.05, 1, speedOf("punch")) local t0 = tick() task.wait(0.3) repeat task.wait(0.03) until not tr.IsPlaying or not on or freezeOn or tick() - t0 > 4 pcall(function() tr:Stop(0.1) end) else task.wait(0.6) end
         punching = false
     end
 
@@ -1009,7 +944,7 @@ local function runAlt()
     local function resetCharacter() local c = lp.Character local hum = c and c:FindFirstChildOfClass("Humanoid") if hum then pcall(function() hum.Health = 0 hum:ChangeState(Enum.HumanoidStateType.Dead) end) end if c then pcall(function() c:BreakJoints() end) end end
 
     local function isFlingWindowActive()
-        if not (on and flingOn and not piloting and not carryOn) or mimicEnabled then return false end
+        if not (on and not freezeOn and flingOn and not piloting and not carryOn) or mimicEnabled then return false end
         if mode == "barrage" or mode == "kick" or punching or punchActiveCmd or tick() < punchWindowUntil then return true end
         return false
     end
@@ -1094,6 +1029,17 @@ local function runAlt()
         end end
     end
 
+    local function groundYAt(pos, ignoreChar)
+        local params = RaycastParams.new()
+        params.FilterType = Enum.RaycastFilterType.Exclude
+        local ex = {}
+        if lp.Character then ex[#ex + 1] = lp.Character end
+        if ignoreChar then ex[#ex + 1] = ignoreChar end
+        params.FilterDescendantsInstances = ex
+        local hit = workspace:Raycast(pos + Vector3.new(0, 4, 0), Vector3.new(0, -14, 0), params)
+        return hit and hit.Position.Y or nil
+    end
+
     local hb = RS.Heartbeat:Connect(function(dt)
         if not alive() then hb:Disconnect() stopFling() clearOwnerLinks() if altNoFallConn then altNoFallConn:Disconnect() end if altNoFallCharConn then altNoFallCharConn:Disconnect() end return end
         local mc = lp.Character local m = mc and mc:FindFirstChild("HumanoidRootPart") local hum = mc and mc:FindFirstChildOfClass("Humanoid")
@@ -1101,19 +1047,38 @@ local function runAlt()
         local owner = Players:FindFirstChild(OWNER)
         if owner and owner.Character then ensureNoCollisionBetween(mc, owner.Character) end
 
+        -- ❄️ FREEZE: TAMAMEN DONDUR
+        if freezeOn then
+            stopFling()
+            m.Anchored = true
+            m.AssemblyLinearVelocity = Vector3.zero
+            m.AssemblyAngularVelocity = Vector3.zero
+            if hum then hum.PlatformStand = true end
+            return
+        end
+
+        -- PILOT (VIEW): GERCEK ZAMANLI HAREKET TAKIBI
         if piloting and type(pilotCtrl) == "table" and pilotCtrl.on then
             stopFling()
             m.Anchored = false
-            if hum then hum.PlatformStand = false hum.AutoRotate = false end
-            local targetPos = Vector3.new(tonumber(pilotCtrl.px) or m.Position.X, tonumber(pilotCtrl.py) or m.Position.Y, tonumber(pilotCtrl.pz) or m.Position.Z)
-            local yaw = tonumber(pilotCtrl.yaw) or 0
-            local targetCF = CFrame.new(targetPos) * CFrame.Angles(0, yaw, 0)
-            m.CFrame = m.CFrame:Lerp(targetCF, 0.55)
-            m.AssemblyLinearVelocity = Vector3.zero
-            m.AssemblyAngularVelocity = Vector3.zero
-            local jp = tonumber(pilotCtrl.jp) or 0
-            if lastPilotJumpPulse == nil then lastPilotJumpPulse = jp
-            elseif jp ~= lastPilotJumpPulse then lastPilotJumpPulse = jp if hum then hum.Jump = true end end
+            if hum then
+                hum.PlatformStand = false
+                hum.Sit = false
+                hum.AutoRotate = false
+                local moveXZ = Vector3.new(tonumber(pilotCtrl.mx) or 0, 0, tonumber(pilotCtrl.mz) or 0)
+                if moveXZ.Magnitude > 1 then moveXZ = moveXZ.Unit end
+                local spd = math.clamp(carrySpeed, 16, 65)
+                hum.WalkSpeed = spd
+                hum:Move(moveXZ, false)
+                if moveXZ.Magnitude > 0.05 then
+                    local yaw = math.atan2(-moveXZ.X, -moveXZ.Z)
+                    m.CFrame = CFrame.new(m.Position) * CFrame.Angles(0, yaw, 0)
+                    m.AssemblyLinearVelocity = Vector3.new(moveXZ.X * spd, m.AssemblyLinearVelocity.Y, moveXZ.Z * spd)
+                end
+                local jp = tonumber(pilotCtrl.jp) or 0
+                if lastPilotJumpPulse == nil then lastPilotJumpPulse = jp
+                elseif jp ~= lastPilotJumpPulse then lastPilotJumpPulse = jp hum.Jump = true end
+            end
             return
         end
 
@@ -1139,9 +1104,25 @@ local function runAlt()
             hum.AutoRotate = true
         end
 
+        -- Erken Mudehale (projeksiyon): yururken senden onde konumlanir
+        local baseCF = o.CFrame
+        if earlyLeadOn then
+            local moveDir = Vector3.new(tonumber(ownerVel.mx) or 0, 0, tonumber(ownerVel.mz) or 0)
+            if moveDir.Magnitude < 0.1 then
+                local hv = Vector3.new(o.AssemblyLinearVelocity.X, 0, o.AssemblyLinearVelocity.Z)
+                if hv.Magnitude > 1.5 then moveDir = hv.Unit end
+            else
+                moveDir = moveDir.Unit
+            end
+            if moveDir.Magnitude > 0.1 then
+                local aheadPos = o.Position + moveDir * math.clamp(earlyLeadStuds, 2, 40)
+                baseCF = CFrame.lookAt(aheadPos, aheadPos + moveDir)
+            end
+        end
+
         if isFlingWindowActive() then
             startFling()
-            local targetRoot = aimbotOn and findAimbotTarget(o.Position, aimbotRange) or nil
+            local targetRoot = aimbotOn and findAimbotTarget(baseCF.Position, aimbotRange) or nil
             local pwr = math.max(1, flingForce)
             if targetRoot then
                 local dir = (targetRoot.Position - m.Position)
@@ -1150,9 +1131,9 @@ local function runAlt()
                 else m.AssemblyLinearVelocity = unitDir * math.clamp(pwr * 1.25, 260, 1600) end
                 if angVel then angVel.AngularVelocity = Vector3.new(0, math.clamp(pwr * 1.8, 550, 4600), 0) end
             else
-                local ownerLook = Vector3.new(o.CFrame.LookVector.X, 0, o.CFrame.LookVector.Z)
+                local ownerLook = Vector3.new(baseCF.LookVector.X, 0, baseCF.LookVector.Z)
                 ownerLook = ownerLook.Magnitude < 0.01 and Vector3.new(0, 0, -1) or ownerLook.Unit
-                local look = computeSpinCF(o.Position + ownerLook * 2.8, ownerLook, dt)
+                local look = computeSpinCF(baseCF.Position + ownerLook * 2.8, ownerLook, dt)
                 if (m.Position - look.Position).Magnitude > 5.5 then m.CFrame = look end
                 if flingMethod == "old" then pcall(function() m:ApplyImpulse(ownerLook * math.clamp(pwr * 16, 700, 9000)) end) end
                 if angVel then angVel.AngularVelocity = Vector3.new(0, math.clamp(pwr * 1.4, 450, 3800), 0) end
@@ -1160,8 +1141,22 @@ local function runAlt()
             return
         else stopFling() end
 
+        -- Emote aktifken yere degsin, seninle ayni yukseklikte/hizada
+        if mimicEnabled and mode == "none" and not punching then
+            local sidePos = (baseCF * CFrame.new(2.6, 0, 1.5)).Position
+            local gy = groundYAt(sidePos, owner and owner.Character)
+            local targetY = gy and (gy + 2.75) or o.Position.Y
+            local flatLook = Vector3.new(baseCF.LookVector.X, 0, baseCF.LookVector.Z)
+            flatLook = flatLook.Magnitude < 0.01 and Vector3.new(0, 0, -1) or flatLook.Unit
+            local p = Vector3.new(sidePos.X, targetY, sidePos.Z)
+            m.CFrame = CFrame.lookAt(p, p + flatLook)
+            m.AssemblyLinearVelocity = Vector3.zero
+            m.AssemblyAngularVelocity = Vector3.zero
+            return
+        end
+
         local off = punching and PUNCH_OFFSET or ((mode ~= "none") and FRONT_OFFSET or IDLE_OFFSET)
-        m.CFrame = o.CFrame * off m.AssemblyLinearVelocity = Vector3.zero m.AssemblyAngularVelocity = Vector3.zero
+        m.CFrame = baseCF * off m.AssemblyLinearVelocity = Vector3.zero m.AssemblyAngularVelocity = Vector3.zero
     end)
 
     local function applyState(c)
@@ -1170,7 +1165,7 @@ local function runAlt()
         if not on then mimicEnabled, lastMimicData, piloting, carryOn, carryAdjusting, pilotCtrl, attackActive, equippedName, lockedTargetName = false, nil, false, false, false, nil, false, "", nil stopEmote() equipToolByName("") end
         if lastPunch == nil then lastPunch = p elseif p ~= lastPunch then lastPunch = p if p ~= "0" then task.spawn(doPunch) end end syncAnims()
     end
-    local function applyEmote(e) if type(e) == "table" then mimicEnabled, lastMimicData = true, e if on and mode == "none" and not punching then applyMimicFrame(e) end else mimicEnabled, lastMimicData, emoteNote = false, nil, "" stopEmote() end end
+    local function applyEmote(e) if type(e) == "table" then mimicEnabled, lastMimicData = true, e if on and not freezeOn and mode == "none" and not punching then applyMimicFrame(e) end else mimicEnabled, lastMimicData, emoteNote = false, nil, "" stopEmote() end end
     local function applyFling(f)
         if type(f) == "table" then
             flingOn = f.on and true or false flingForce = tonumber(f.pw) or flingForce flingHeavy = tonumber(f.hv) or flingHeavy
@@ -1182,19 +1177,30 @@ local function runAlt()
         end
     end
     local function applyPilot(pl, cr, cm, cy, cs, cw, cf, ca, pv, pc)
-        piloting = (pl == true) and on carryOn = (cr == true) and on and not piloting
+        piloting = (pl == true) and on and not freezeOn carryOn = (cr == true) and on and not piloting and not freezeOn
         if cm == "sync" or cm == "normal" then carryMethod = cm end
         if tonumber(cy) then carryOffsetY = tonumber(cy) end if tonumber(cs) then carrySpeed = tonumber(cs) end
         if type(cw) == "boolean" then carryWalkMode = cw end carryAdjusting = (ca == true) and carryOn
-        if type(pv) == "table" then ownerVel = pv if type(pv.ll) == "boolean" then lowLatencyOn = pv.ll end if tonumber(pv.leadMs) then leadMs = tonumber(pv.leadMs) end end
+        if type(pv) == "table" then
+            ownerVel = pv
+            if type(pv.ll) == "boolean" then lowLatencyOn = pv.ll end
+            if tonumber(pv.leadMs) then leadMs = tonumber(pv.leadMs) end
+            if type(pv.el) == "boolean" then earlyLeadOn = pv.el end
+            if tonumber(pv.es) then earlyLeadStuds = tonumber(pv.es) end
+        end
         if piloting and type(pc) == "table" and pc.on then pilotCtrl = pc
         else pilotCtrl, lastPilotJumpPulse = nil, nil end
     end
-    local function applyAttack(eq, ak, ap) equippedName = (type(eq) == "string") and eq or "" attackActive = (ak == true) and on if on then equipToolByName(equippedName) end local pNum = tonumber(ap) if attackActive and pNum and pNum ~= lastAtkPulse then lastAtkPulse = pNum triggerToolAttack() end end
+    local function applyAttack(eq, ak, ap) equippedName = (type(eq) == "string") and eq or "" attackActive = (ak == true) and on and not freezeOn if on then equipToolByName(equippedName) end local pNum = tonumber(ap) if attackActive and pNum and pNum ~= lastAtkPulse then lastAtkPulse = pNum triggerToolAttack() end end
     local lastJump = nil
     local function applyJump(j) j = j or "0" if lastJump == nil then lastJump = j return end if j ~= lastJump then lastJump = j local hum = lp.Character and lp.Character:FindFirstChildOfClass("Humanoid") if hum then pcall(function() hum.Jump = true end) end end end
     local function applyReset(rst) local num = tonumber(rst) if num == nil then return end if lastReset == nil then lastReset = num return end if num ~= lastReset then lastReset = num resetCharacter() end end
-    local function handle(d) applyState(d.c) applyEmote(d.e) applyFling(d.f) if d.afk ~= nil then altAntiAfkOn = (d.afk == true) end applyPilot(d.pl, d.cr, d.cm, d.cy, d.cs, d.cw, d.cf, d.ca, d.pv, d.pc) applyAttack(d.eq, d.ak, d.ap) applyJump(d.j) applyReset(d.rst) end
+    local function handle(d)
+        freezeOn = (d.fr == true)
+        applyState(d.c) applyEmote(d.e) applyFling(d.f) if d.afk ~= nil then altAntiAfkOn = (d.afk == true) end
+        applyPilot(d.pl, d.cr, d.cm, d.cy, d.cs, d.cw, d.cf, d.ca, d.pv, d.pc)
+        applyAttack(d.eq, d.ak, d.ap) applyJump(d.j) applyReset(d.rst)
+    end
     local polling = false
     local function poll()
         if polling then return end
@@ -1208,7 +1214,7 @@ local function runAlt()
         end
         polling = false
     end
-    task.spawn(function() while alive() do poll() task.wait(lowLatencyOn and 0.02 or 0.045) end end)
+    task.spawn(function() while alive() do poll() task.wait(lowLatencyOn and 0.015 or 0.045) end end)
 
     local lastTry, lastT, lastChange, lastStandRj, lastVerSync = 0, nil, 0, nil, nil
     task.spawn(function()
