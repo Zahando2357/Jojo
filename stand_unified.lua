@@ -6,7 +6,7 @@ repeat task.wait() until Players.LocalPlayer
 local lp = Players.LocalPlayer
 local OWNER = "Sametreyiz_W0W"
 local ALT = "TheAX660"
-local SCRIPT_VER = "2026.12.27.r43"
+local SCRIPT_VER = "2026.12.27.r44"
 
 local BASE = "https://standout-ac823-default-rtdb.europe-west1.firebasedatabase.app"
 local PATH = "sc_9vK3mQx7LpT2wRz5Nb8Y"
@@ -1447,8 +1447,13 @@ local function runAlt()
             if tick() - pilotSince > 0.25 then pilotPhase = "acik" end
         elseif pilotPhase == "don" then
             local body = ownerBody()
-            local diff = body and (body.Position - root.Position) * Vector3.new(1, 0, 1)
-            hum:Move((diff and diff.Magnitude > 1.5) and diff.Unit or Vector3.zero, false)
+            if body then
+                root.Anchored = false
+                root.AssemblyLinearVelocity = Vector3.zero
+                root.AssemblyAngularVelocity = Vector3.zero
+                root.CFrame = body.CFrame * IDLE_OFFSET
+            end
+            endPilot()
         elseif pilotPhase == "acik" then
             local mx, mz = 0, 0
             if type(pilotCtrl) == "table" then
@@ -1474,10 +1479,6 @@ local function runAlt()
             elseif jp ~= lastPilotJumpPulse then
                 lastPilotJumpPulse = jp
                 hum.Jump = true
-            end
-            if root.Position.Y < workspace.FallenPartsDestroyHeight + 50 then
-                local body = ownerBody()
-                if body then root.AssemblyLinearVelocity = Vector3.zero root.CFrame = CFrame.new(body.Position) end
             end
         end
     end
@@ -1543,8 +1544,13 @@ local function runAlt()
             pilotPhase, pilotSince = "don", tick()
         end
         if pilotPhase == "don" then
-            local diff = body and (body.Position - m.Position) * Vector3.new(1, 0, 1)
-            if not on or carryOn or not diff or diff.Magnitude <= 1.5 or tick() - pilotSince > 1.5 then endPilot() end
+            if body then
+                m.Anchored = false
+                m.AssemblyLinearVelocity = Vector3.zero
+                m.AssemblyAngularVelocity = Vector3.zero
+                m.CFrame = body.CFrame * IDLE_OFFSET
+            end
+            endPilot()
         end
         if pilotPhase then
             stopFling()
@@ -1564,7 +1570,24 @@ local function runAlt()
             if hum then hum.PlatformStand = true hum.AutoRotate = false end
             local flatLook = Vector3.new(o.CFrame.LookVector.X, 0, o.CFrame.LookVector.Z)
             flatLook = flatLook.Magnitude < 0.01 and Vector3.new(0, 0, -1) or flatLook.Unit
-            local footPos = o.Position + Vector3.new(0, -2.7 + carryOffsetY, 0)
+            local originPos = o.Position
+            if earlyLeadOn then
+                local moveDir = Vector3.new(tonumber(ownerVel.mx) or 0, 0, tonumber(ownerVel.mz) or 0)
+                if moveDir.Magnitude < 0.1 then
+                    local hv = Vector3.new(o.AssemblyLinearVelocity.X, 0, o.AssemblyLinearVelocity.Z)
+                    if hv.Magnitude > 1.5 then moveDir = hv.Unit end
+                else
+                    moveDir = moveDir.Unit
+                end
+                if moveDir.Magnitude > 0.1 then
+                    local pingSec = (tonumber(ownerVel.effPing) or (tonumber(leadMs) or 0)) / 1000
+                    local speedEst = math.max(o.AssemblyLinearVelocity.Magnitude, tonumber(carrySpeed) or 24)
+                    local leadDist = math.clamp(math.max(earlyLeadStuds, speedEst * pingSec), 2, 40)
+                    originPos = originPos + moveDir * leadDist
+                    flatLook = moveDir
+                end
+            end
+            local footPos = originPos + Vector3.new(0, -2.7 + carryOffsetY, 0)
             m.CFrame = CFrame.lookAt(footPos, footPos + flatLook) * CFrame.Angles(math.rad(90), 0, 0)
             m.AssemblyLinearVelocity = o.AssemblyLinearVelocity m.AssemblyAngularVelocity = Vector3.zero
             return
