@@ -112,6 +112,7 @@ local function runOwner()
     local pickingTarget = false
     local frontDistance = 4
     local piloting, carryOn = false, false
+    local pilotShiftLock = true
     local carryMethod = "normal"
     local carryOffsetY = 0
     local carrySpeed = 24
@@ -189,6 +190,7 @@ local function runOwner()
         if type(loadedState.earlyLeadStuds) == "number" then earlyLeadStuds = math.clamp(loadedState.earlyLeadStuds, 2, 40) end
         if type(loadedState.attackModeOn) == "boolean" then attackModeOn = loadedState.attackModeOn end
         if type(loadedState.selectedTool) == "string" then selectedTool = loadedState.selectedTool end
+        if type(loadedState.pilotShiftLock) == "boolean" then pilotShiftLock = loadedState.pilotShiftLock end
     end
 
     local lastJumpPulse, lastJumpSeen = 0, false
@@ -228,6 +230,7 @@ local function runOwner()
     end
 
     local pilotJumpPulse = 0
+    local pilotYaw = 0
     local function isPilotActive() return standOn and piloting and not freezeOn end
     UIS.JumpRequest:Connect(function()
         if isPilotActive() then
@@ -236,14 +239,11 @@ local function runOwner()
     end)
 
     local function samplePilotFrame()
-        local cam = workspace.CurrentCamera
         local ctrl = getControls()
         local v = ctrl and ctrl:GetMoveVector() or Vector3.zero
         local worldMove = Vector3.zero
-        if v.Magnitude > 0.03 and cam then
-            local look = cam.CFrame.LookVector
-            local yaw = math.atan2(-look.X, -look.Z)
-            worldMove = CFrame.Angles(0, yaw, 0):VectorToWorldSpace(Vector3.new(v.X, 0, v.Z))
+        if v.Magnitude > 0.03 then
+            worldMove = CFrame.Angles(0, pilotYaw, 0):VectorToWorldSpace(Vector3.new(v.X, 0, v.Z))
             if worldMove.Magnitude > 1 then worldMove = worldMove.Unit end
         end
         return {
@@ -251,7 +251,8 @@ local function runOwner()
             mx = math.floor(worldMove.X * 1000) / 1000,
             mz = math.floor(worldMove.Z * 1000) / 1000,
             jp = pilotJumpPulse,
-            yw = cam and math.floor(math.atan2(-cam.CFrame.LookVector.X, -cam.CFrame.LookVector.Z) * 100) / 100 or 0,
+            sl = pilotShiftLock,
+            yaw = math.floor(pilotYaw * 1000) / 1000,
         }
     end
 
@@ -289,9 +290,9 @@ local function runOwner()
             local pv = getOwnerPingVelocity()
             local key = c .. "#" .. (e and e.seq or "off") .. "#" .. tostring(freezeOn)
                 .. "#" .. tostring(flingOn) .. "," .. tostring(flingForce) .. "," .. tostring(flingHeavy) .. "," .. tostring(aimbotOn) .. "," .. tostring(aimbotRange) .. "," .. tostring(lockTargetOn) .. "," .. tostring(pickedTargetName) .. "," .. tostring(frontDistance) .. "," .. tostring(punchActive) .. "," .. flingMethod .. "," .. flingProfile .. "," .. spMode
-                .. "#" .. tostring(pFlag) .. "#" .. tostring(crFlag) .. "#" .. carryMethod .. "#" .. tostring(math.floor(carryOffsetY * 100) / 100) .. "#" .. tostring(carrySpeed) .. "#" .. tostring(carryWalkMode) .. "#" .. tostring(carryAdjusting)
+                .. "#" .. tostring(pFlag) .. "#" .. tostring(pilotShiftLock) .. "#" .. tostring(crFlag) .. "#" .. carryMethod .. "#" .. tostring(math.floor(carryOffsetY * 100) / 100) .. "#" .. tostring(carrySpeed) .. "#" .. tostring(carryWalkMode) .. "#" .. tostring(carryAdjusting)
                 .. "#" .. tostring(antiAfkOn)
-                .. "#" .. (pc and (pc.mx .. "," .. pc.mz .. "," .. pc.jp .. "," .. pc.yw) or "0")
+                .. "#" .. (pc and (pc.mx .. "," .. pc.mz .. "," .. pc.jp .. "," .. tostring(pc.sl) .. "," .. tostring(math.floor(pilotYaw * 100))) or "0")
                 .. "#" .. pv.vx .. "," .. pv.vy .. "," .. pv.vz .. "," .. pv.effPing .. "," .. tostring(lowLatencyOn) .. "," .. tostring(leadMs) .. "," .. tostring(earlyLeadOn) .. "," .. tostring(earlyLeadStuds)
                 .. "#" .. jumpId .. "#" .. tostring(resetPulse) .. "#" .. eqTool .. "#" .. tostring(atkOn) .. "#" .. tostring(atkPulse)
             local pilotDue = pFlag and (tick() - lastPilotSend >= 0.02)
@@ -401,6 +402,9 @@ local function runOwner()
     freezeBtn.Visible, freezeBtn.ZIndex = false, 30
     btns.freeze = freezeBtn
     grp[#grp + 1] = freezeBtn
+
+    local shiftLockBtn = mk(gui, "SL", UDim2.new(0, 46, 0, 42), deserializeUDim2(savedPos.btn_shiftlock) or UDim2.new(1, -184, 0.55, 0))
+    shiftLockBtn.Visible, shiftLockBtn.ZIndex = false, 32
 
     local lockGroup = mk(gui, "🔓", UDim2.new(0, 48, 0, 42), deserializeUDim2(savedPos.lockGroup) or UDim2.new(1, -188, 0.25, 0)) lockGroup.Visible, lockGroup.ZIndex = false, 30
 
@@ -654,6 +658,7 @@ local function runOwner()
         posOut.lockGroup = serializeUDim2(lockGroup.Position)
         posOut.settingsFrame = serializeUDim2(settingsFrame.Position)
         posOut.flt_picktarget = serializeUDim2(pickFloatBtn.Position)
+        posOut.btn_shiftlock = serializeUDim2(shiftLockBtn.Position)
         for k, b in pairs(btns) do posOut["btn_" .. k] = serializeUDim2(b.Position) end
         for k, b in pairs(floatBtns) do posOut["flt_" .. k] = serializeUDim2(b.Position) end
         local payload = {
@@ -666,23 +671,25 @@ local function runOwner()
             carryMethod = carryMethod, carrySpeed = carrySpeed, carryWalkMode = carryWalkMode,
             antiAfkOn = antiAfkOn, fastJoinOn = fastJoinOn, lowLatencyOn = lowLatencyOn,
             leadMs = leadMs, earlyLeadOn = earlyLeadOn, earlyLeadStuds = earlyLeadStuds,
-            attackModeOn = attackModeOn, selectedTool = selectedTool,
+            attackModeOn = attackModeOn, selectedTool = selectedTool, pilotShiftLock = pilotShiftLock,
         }
         pcall(function() writefile(STATE_FILE, HS:JSONEncode(payload)) end)
     end
 
     -- ========================================================================
-    -- GHOST-STYLE PILOT (OWNER): BEDEN SABİT, KAMERA THEAX660'DA
+    -- GHOST-STYLE PILOT (OWNER): KESİN KAMERA + SHIFTLOCK
     -- ========================================================================
     local pilotBound = false
     local savedOwnerCam = {}
     local savedOwnerChar = {}
     local hiddenAltParts = {}
     local lastStream = 0
-
+    local camPitch, camDist = 0.22, 10
+    local lastTouchPos = nil
     local ghostFx = {}
+
     local function clearGhostFx()
-        for _, o in ipairs(ghostFx) do o:Destroy() end
+        for _, o in ipairs(ghostFx) do pcall(function() o:Destroy() end) end
         table.clear(ghostFx)
     end
     local function ensureGhostFx(char)
@@ -742,87 +749,82 @@ local function runOwner()
         end
     end
 
-    local PC = {yaw = 0, pitch = 0, dist = 12, focus = nil, pinch = nil, touches = {}, conns = {}}
-
-    local function pilotZoom(d) PC.dist = math.clamp(d, 0.5, 128) end
-
-    local function pilotInputStart()
-        -- joystick bolgesi ve tuslar kamerayi cevirmez
-        table.insert(PC.conns, UIS.InputBegan:Connect(function(input, processed)
-            if processed or input.UserInputType ~= Enum.UserInputType.Touch then return end
-            local cam = workspace.CurrentCamera
-            local size, p = cam.ViewportSize, input.Position
-            if p.X < size.X * 0.4 and p.Y > size.Y * 0.35 then return end
-            PC.touches[input] = Vector2.new(p.X, p.Y)
-            PC.pinch = nil
-        end))
-        table.insert(PC.conns, UIS.InputEnded:Connect(function(input)
-            if PC.touches[input] then PC.touches[input] = nil PC.pinch = nil end
-        end))
-        table.insert(PC.conns, UIS.InputChanged:Connect(function(input, processed)
-            if input.UserInputType == Enum.UserInputType.MouseWheel then
-                if not processed then pilotZoom(PC.dist - input.Position.Z * 3) end
-                return
+    local function applyShiftLockMouse(enable)
+        pcall(function()
+            if enable and isPilotActive() and pilotShiftLock then
+                UIS.MouseBehavior = Enum.MouseBehavior.LockCenter
+            elseif UIS.MouseBehavior == Enum.MouseBehavior.LockCenter then
+                UIS.MouseBehavior = Enum.MouseBehavior.Default
             end
-            local delta
-            if input.UserInputType == Enum.UserInputType.Touch then
-                local last = PC.touches[input]
-                if not last then return end
-                local now = Vector2.new(input.Position.X, input.Position.Y)
-                PC.touches[input] = now
-                delta = now - last
-                local pts = {}
-                for _, v in pairs(PC.touches) do pts[#pts + 1] = v end
-                if #pts >= 2 then
-                    local gap = (pts[1] - pts[2]).Magnitude
-                    if PC.pinch and gap > 1 then pilotZoom(math.max(PC.dist, 2) * PC.pinch / gap) end
-                    PC.pinch = gap
-                    return
-                end
-            elseif input.UserInputType == Enum.UserInputType.MouseMovement and UIS:IsMouseButtonPressed(Enum.UserInputType.MouseButton2) then
-                delta = input.Delta
-            else
-                return
-            end
-            PC.yaw = PC.yaw - delta.X * 0.008
-            PC.pitch = math.clamp(PC.pitch - delta.Y * 0.008, -1.4, 1.4)
-        end))
+        end)
     end
 
-    local function pilotInputStop()
-        for _, c in ipairs(PC.conns) do c:Disconnect() end
-        PC.conns, PC.touches, PC.pinch = {}, {}, nil
-    end
+    UIS.InputChanged:Connect(function(inp, gp)
+        if not pilotBound or not isPilotActive() then return end
+        if inp.UserInputType == Enum.UserInputType.MouseMovement then
+            pilotYaw = pilotYaw - inp.Delta.X * 0.004
+            camPitch = math.clamp(camPitch + inp.Delta.Y * 0.004, -0.85, 1.15)
+        elseif inp.UserInputType == Enum.UserInputType.Touch and not gp then
+            if lastTouchPos then
+                local d = inp.Position - lastTouchPos
+                pilotYaw = pilotYaw - d.X * 0.0065
+                camPitch = math.clamp(camPitch + d.Y * 0.0055, -0.85, 1.15)
+            end
+            lastTouchPos = inp.Position
+        end
+    end)
+    UIS.InputEnded:Connect(function(inp)
+        if inp.UserInputType == Enum.UserInputType.Touch then
+            lastTouchPos = nil
+        end
+    end)
 
     local function pilotRenderStep()
         if not alive() then return end
         local cam = workspace.CurrentCamera
         if not cam or not pilotBound then return end
         setOwnerAnchored(true)
+        applyShiftLockMouse(true)
 
         local altPlr = Players:FindFirstChild(ALT)
         local char = altPlr and altPlr.Character or workspace:FindFirstChild(ALT)
         local root = char and char:FindFirstChild("HumanoidRootPart")
-        local head = char and char:FindFirstChild("Head")
-        if root then PC.focus = root.Position + Vector3.new(0, 1.5, 0) end
-        if not PC.focus then return end
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
 
-        if os.clock() - lastStream > 1 then
+        if not (char and root and hum) then
+            local myRoot = lp.Character and lp.Character:FindFirstChild("HumanoidRootPart")
+            if myRoot then
+                cam.CameraType = Enum.CameraType.Scriptable
+                local focus = myRoot.Position + Vector3.new(0, 2, 0)
+                local rot = CFrame.Angles(0, pilotYaw, 0) * CFrame.Angles(-camPitch, 0, 0)
+                cam.CFrame = CFrame.lookAt(focus - rot.LookVector * camDist, focus)
+            end
+            return
+        end
+
+        local head = char:FindFirstChild("Head")
+        if head and os.clock() - lastStream > 1 then
             lastStream = os.clock()
-            local pos = PC.focus
+            local pos = head.Position
             task.spawn(function() pcall(function() lp:RequestStreamAroundAsync(pos) end) end)
         end
 
-        local firstPerson = PC.dist < 1.5
-        local rot = CFrame.Angles(0, PC.yaw, 0) * CFrame.Angles(PC.pitch, 0, 0)
-        -- shiftlock gorunumu: kamera hafif sagda
-        local offset = CFrame.new(firstPerson and 0 or 1.7, 0, PC.dist)
-        cam.CameraType = Enum.CameraType.Scriptable
-        cam.CFrame = CFrame.new(PC.focus) * rot * offset
-        cam.Focus = CFrame.new(PC.focus)
-
-        if not char then return end
         ensureGhostFx(char)
+
+        -- ShiftLock aktifse Scriptable kamera ile omuz/sırt takibi (Roblox'un geri çekmesini engeller)
+        if pilotShiftLock then
+            cam.CameraType = Enum.CameraType.Scriptable
+            local shoulderRight = pilotShiftLock and 1.75 or 0
+            local rot = CFrame.Angles(0, pilotYaw, 0) * CFrame.Angles(-camPitch, 0, 0)
+            local focus = root.Position + Vector3.new(0, 1.8, 0) + (rot.RightVector * shoulderRight)
+            local camPos = focus - rot.LookVector * camDist
+            cam.CFrame = CFrame.lookAt(camPos, focus)
+        else
+            cam.CameraType = Enum.CameraType.Custom
+            cam.CameraSubject = hum
+        end
+
+        local firstPerson = camDist < 2
         for _, d in ipairs(char:GetDescendants()) do
             if d:IsA("BasePart") then
                 local hide = firstPerson and (d == head or d:FindFirstAncestorOfClass("Accessory"))
@@ -832,45 +834,65 @@ local function runOwner()
         end
     end
 
-    local function stopPilotCam()
-        pcall(function() RS:UnbindFromRenderStep("StandPilotCam") end)
-        pilotInputStop()
-        restoreAltParts()
-        clearGhostFx()
-        setOwnerAnchored(false)
-        local cam = workspace.CurrentCamera
-        if cam then
-            local myHum = lp.Character and lp.Character:FindFirstChildOfClass("Humanoid")
-            if myHum then cam.CameraSubject = myHum end
-            cam.CameraType = savedOwnerCam.tip or Enum.CameraType.Custom
-        end
-        savedOwnerCam = {}
-    end
-
     local wasPiloting, returnUntil = false, 0
     local function updateCameraFocus()
         local now = isPilotActive()
-        if wasPiloting and not now and standOn and not freezeOn then returnUntil = tick() + 0.9 end
+        if wasPiloting and not now and standOn and not freezeOn then returnUntil = tick() + 1.8 end
         wasPiloting = now
         local active = now or (standOn and not freezeOn and tick() < returnUntil)
         local cam = workspace.CurrentCamera
-        if active and not pilotBound and cam then
+        if active and not pilotBound then
             pilotBound = true
-            savedOwnerCam.tip = cam.CameraType
-            local look = cam.CFrame.LookVector
-            PC.yaw, PC.pitch, PC.dist, PC.focus = math.atan2(-look.X, -look.Z), math.rad(-15), 12, nil
-            pilotInputStart()
-            RS:BindToRenderStep("StandPilotCam", Enum.RenderPriority.Last.Value, pilotRenderStep)
+            local myRoot = lp.Character and lp.Character:FindFirstChild("HumanoidRootPart")
+            if myRoot then
+                local lv = myRoot.CFrame.LookVector
+                pilotYaw = math.atan2(-lv.X, -lv.Z)
+            end
+            if cam then
+                savedOwnerCam.min = lp.CameraMinZoomDistance
+                savedOwnerCam.max = lp.CameraMaxZoomDistance
+                savedOwnerCam.mode = lp.CameraMode
+                savedOwnerCam.tip = cam.CameraType
+                lp.CameraMode = Enum.CameraMode.Classic
+                lp.CameraMaxZoomDistance = 12
+                lp.CameraMinZoomDistance = 6
+            end
+            RS:BindToRenderStep("StandPilotCam", Enum.RenderPriority.Camera.Value + 5, pilotRenderStep)
+            task.delay(0.3, function()
+                if isPilotActive() then
+                    lp.CameraMinZoomDistance = 0.5
+                    lp.CameraMaxZoomDistance = 128
+                end
+            end)
         elseif not active and pilotBound then
             pilotBound = false
-            stopPilotCam()
+            lastTouchPos = nil
+            pcall(function() RS:UnbindFromRenderStep("StandPilotCam") end)
+            pcall(function() UIS.MouseBehavior = Enum.MouseBehavior.Default end)
+            restoreAltParts()
+            clearGhostFx()
+            setOwnerAnchored(false)
+            if cam then
+                local myHum = lp.Character and lp.Character:FindFirstChildOfClass("Humanoid")
+                cam.CameraType = Enum.CameraType.Custom
+                if myHum then cam.CameraSubject = myHum end
+                if savedOwnerCam.max then lp.CameraMaxZoomDistance = math.max(savedOwnerCam.max, savedOwnerCam.min or 0.5) end
+                if savedOwnerCam.min then lp.CameraMinZoomDistance = savedOwnerCam.min end
+                if savedOwnerCam.max then lp.CameraMaxZoomDistance = savedOwnerCam.max end
+                if savedOwnerCam.mode then lp.CameraMode = savedOwnerCam.mode end
+            end
+            savedOwnerCam = {}
         end
     end
 
     local cameraConn = RS.RenderStepped:Connect(function()
         if not alive() then
             cameraConn:Disconnect()
-            if pilotBound then pilotBound = false stopPilotCam() end
+            if pilotBound then pcall(function() RS:UnbindFromRenderStep("StandPilotCam") end) end
+            pcall(function() UIS.MouseBehavior = Enum.MouseBehavior.Default end)
+            restoreAltParts()
+            clearGhostFx()
+            setOwnerAnchored(false)
             return
         end
         updateCameraFocus()
@@ -911,7 +933,7 @@ local function runOwner()
         local l3 = "Oyuncu: " .. (pMax > 0 and (pCnt .. "/" .. pMax .. fullTag) or "bekliyor")
         local altOn = S.altChange > 0 and tick() - S.altChange < 9
         local l4 = altOn and S.altInfo and ("Yan hesap: BAGLI (" .. tostring(S.altInfo.rig) .. ")") or "Yan hesap: YOK"
-        local l5 = "Freeze: " .. (freezeOn and "ACIK" or "kapali") .. " | Dist: " .. tostring(frontDistance) .. " | Hedef: " .. (pickedTargetName ~= "" and pickedTargetName or "-")
+        local l5 = "Freeze: " .. (freezeOn and "ACIK" or "kapali") .. " | SL: " .. (pilotShiftLock and "ACIK" or "KAPALI") .. " | Hedef: " .. (pickedTargetName ~= "" and pickedTargetName or "-")
         local l6 = "AFK: " .. (antiAfkOn and "ACIK" or "KAPALI") .. " | Fling: " .. tostring(math.floor(flingForce))
         return l1 .. "\n" .. l2 .. "\n" .. l3 .. "\n" .. l4 .. "\n" .. l5 .. "\n" .. l6 .. "\n" .. verStatusLine()
     end
@@ -941,6 +963,9 @@ local function runOwner()
         if btns.kick then btns.kick.Visible = standOn and not altIsR6() end
         if btns.pilot then btns.pilot.Visible = standOn end if btns.carry then btns.carry.Visible = standOn end
         if btns.freeze then btns.freeze.Visible = standOn end
+        shiftLockBtn.Visible = standOn and piloting
+        shiftLockBtn.Text = pilotShiftLock and "SL:ON" or "SL:OFF"
+        shiftLockBtn.BackgroundColor3 = pilotShiftLock and Color3.fromRGB(220, 140, 20) or OFF_COLOR
         carryCtrlGroup.Visible = standOn and carryOn and not freezeOn
         lockGroup.Visible = standOn and not hideLocks atkDock.Visible = standOn and attackModeOn
         attackBtn.BackgroundColor3 = attackActive and ON_COLOR or OFF_COLOR
@@ -977,12 +1002,13 @@ local function runOwner()
     bindTap(resetBtn, function() resetPulse = resetPulse + 1 sent = nil resetBtn.Text = "Reset Gonderildi" task.delay(0.8, function() if resetBtn then resetBtn.Text = "Reset (Yan Hesap)" end end) end)
     bindTap(clearSaveBtn, function()
         pcall(function() if delfile and isfile and isfile(STATE_FILE) then delfile(STATE_FILE) end end)
-        savedPos = {} floatVis = {} lockedMain = false lockedGroup = false hideLocks = false collapsed = false invCollapsed = false pickedTargetName = "" frontDistance = 4
+        savedPos = {} floatVis = {} lockedMain = false lockedGroup = false hideLocks = false collapsed = false invCollapsed = false pickedTargetName = "" frontDistance = 4 pilotShiftLock = true
         g1.Position = UDim2.new(1, -210, 0.18, 0)
         lockGroup.Position = UDim2.new(1, -188, 0.25, 0)
         settingsFrame.Position = UDim2.new(0.5, -170, 0.18, 0)
         for _, d in ipairs(defs) do if btns[d[1]] then btns[d[1]].Position = UDim2.new(1, -134, d[3], 0) end end
         freezeBtn.Position = UDim2.new(1, -134, 0.68, 0)
+        shiftLockBtn.Position = UDim2.new(1, -184, 0.55, 0)
         local idx = 0
         for k, b in pairs(floatBtns) do b.Position = UDim2.new(0, 16, 0.35 + (idx * 0.07), 0) idx = idx + 1 end
         refresh()
@@ -1029,6 +1055,7 @@ local function runOwner()
     makeDraggable(btns.punch, btns.punch, isGroupLocked, function() punchId = tostring(math.floor(tick() * 1000)) punchWindowUntil = tick() + 1.1 sent = nil btns.punch.BackgroundColor3 = ON_COLOR task.delay(0.3, refresh) end, "btn_punch")
     makeDraggable(btns.emote, btns.emote, isGroupLocked, function() toggleMimic() refresh() end, "btn_emote")
     makeDraggable(btns.pilot, btns.pilot, isGroupLocked, function() if not standOn then return end piloting = not piloting if piloting then carryOn = false carryAdjusting = false end sent = nil refresh() end, "btn_pilot")
+    makeDraggable(shiftLockBtn, shiftLockBtn, isGroupLocked, function() pilotShiftLock = not pilotShiftLock applyShiftLockMouse(pilotShiftLock) sent = nil refresh() saveState() end, "btn_shiftlock")
     makeDraggable(btns.carry, btns.carry, isGroupLocked, function() if not standOn then return end carryOn = not carryOn if carryOn then piloting = false carryAdjusting = false carryOffsetY = 0 end sent = nil refresh() end, "btn_carry")
     makeDraggable(freezeBtn, freezeBtn, isGroupLocked, function() if not standOn then return end freezeOn = not freezeOn sent = nil refresh() end, "btn_freeze")
     makeDraggable(lockGroup, lockGroup, isGroupLocked, function() lockedGroup = not lockedGroup refresh() saveState() end, "lockGroup")
@@ -1101,7 +1128,6 @@ local function runAlt()
     local altPing = 0
     local ownerVel = {vx = 0, vy = 0, vz = 0, mx = 0, mz = 0, ping = 0, effPing = 0, leadMs = 120}
     local pilotCtrl, lastPilotJumpPulse = nil, nil
-    local pilotVelY, pilotGrounded, pilotYaw = 0, false, 0
     local pilotPhase, pilotSince, pilotExitDir = nil, 0, Vector3.zero
     local pilotChar, pilotNoclip, pilotCollide = nil, nil, {}
     local equippedName, attackActive, lastAtkPulse = "", false, nil
@@ -1295,7 +1321,6 @@ local function runAlt()
         return hit and hit.Position.Y or nil
     end
 
-    -- GHOST PILOT: gercek karakter, Roblox'un kendi yurume/ziplama/animasyonlari
     local function endPilot()
         if not pilotPhase then return end
         pilotPhase = nil
@@ -1304,7 +1329,7 @@ local function runAlt()
         for part, v in pairs(pilotCollide) do if part.Parent then part.CanCollide = v end end
         table.clear(pilotCollide)
         local hum = pilotChar and pilotChar:FindFirstChildOfClass("Humanoid")
-        if hum then hum:Move(Vector3.zero, false) hum.AutoRotate = true end
+        if hum then hum:Move(Vector3.zero, false) end
     end
 
     local function ownerBody()
@@ -1312,28 +1337,26 @@ local function runAlt()
         return p and p.Character and p.Character:FindFirstChild("HumanoidRootPart")
     end
 
-    -- joystick kontrolunden SONRA calisir, yoksa bos joystick hareketi siler
     local function pilotMove()
         if not alive() then endPilot() return end
         local hum = pilotChar and pilotChar:FindFirstChildOfClass("Humanoid")
         local root = pilotChar and pilotChar:FindFirstChild("HumanoidRootPart")
         if not (hum and root) then return end
 
-        -- shiftlock: govde her zaman kameranin baktigi yone doner
-        if pilotPhase == "cik" or pilotPhase == "acik" then
-            hum.AutoRotate = false
-            local yw = type(pilotCtrl) == "table" and tonumber(pilotCtrl.yw)
-            local face = pilotPhase == "cik" and pilotExitDir or (yw and Vector3.new(-math.sin(yw), 0, -math.cos(yw)))
-            if face and not hum.Sit then root.CFrame = CFrame.lookAt(root.Position, root.Position + face) end
-        end
-
         if pilotPhase == "cik" then
             hum:Move(pilotExitDir, false)
             if tick() - pilotSince > 0.35 then pilotPhase = "acik" end
         elseif pilotPhase == "don" then
-            hum:Move(Vector3.zero, false)
+            local body = ownerBody()
+            local diff = body and (body.Position - root.Position) * Vector3.new(1, 0, 1)
+            hum:Move((diff and diff.Magnitude > 1.5) and diff.Unit or Vector3.zero, false)
         elseif pilotPhase == "acik" and type(pilotCtrl) == "table" then
             hum:Move(Vector3.new(tonumber(pilotCtrl.mx) or 0, 0, tonumber(pilotCtrl.mz) or 0), false)
+            if pilotCtrl.sl and tonumber(pilotCtrl.yaw) then
+                local yaw = tonumber(pilotCtrl.yaw)
+                local dir = Vector3.new(-math.sin(yaw), 0, -math.cos(yaw))
+                root.CFrame = CFrame.lookAt(root.Position, root.Position + dir)
+            end
             local jp = tonumber(pilotCtrl.jp) or 0
             if lastPilotJumpPulse == nil then
                 lastPilotJumpPulse = jp
@@ -1375,7 +1398,6 @@ local function runAlt()
             return
         end
 
-        -- GHOST PILOT (ALT)
         if pilotPhase and pilotChar ~= mc then endPilot() end
         local wantPilot = piloting and type(pilotCtrl) == "table" and pilotCtrl.on and hum ~= nil
         local body = ownerBody()
@@ -1387,35 +1409,19 @@ local function runAlt()
             pilotExitDir = flat.Magnitude < 0.01 and Vector3.new(0, 0, -1) or flat.Unit
             m.Anchored = false
             m.AssemblyLinearVelocity = Vector3.zero
-            m.CFrame = CFrame.lookAt(body.Position, body.Position + pilotExitDir) -- bedenin icine gel
+            m.CFrame = CFrame.lookAt(body.Position, body.Position + pilotExitDir)
             pilotPhase, pilotSince = "cik", tick()
         elseif not wantPilot and (pilotPhase == "cik" or pilotPhase == "acik") then
             pilotPhase, pilotSince = "don", tick()
         end
         if pilotPhase == "don" then
-            if not on or carryOn or not body or tick() - pilotSince > 2 then
-                endPilot()
-            else
-                -- duvar dinlemeden cok hizli ucarak bedene don
-                stopFling()
-                m.Anchored = false
-                local diff = body.Position - m.Position
-                local step = math.max(350, diff.Magnitude * 10) * math.min(dt, 0.05)
-                m.AssemblyLinearVelocity = Vector3.zero
-                m.AssemblyAngularVelocity = Vector3.zero
-                if diff.Magnitude <= math.max(step, 2) then
-                    m.CFrame = CFrame.new(body.Position) * m.CFrame.Rotation
-                    endPilot()
-                else
-                    m.CFrame = CFrame.lookAt(m.Position + diff.Unit * step, body.Position)
-                    return
-                end
-            end
+            local diff = body and (body.Position - m.Position) * Vector3.new(1, 0, 1)
+            if not on or carryOn or not diff or diff.Magnitude <= 1.5 or tick() - pilotSince > 1.5 then endPilot() end
         end
         if pilotPhase then
             stopFling()
             m.Anchored = false
-            if hum then hum.PlatformStand = false end
+            if hum then hum.PlatformStand = false hum.AutoRotate = not (pilotCtrl and pilotCtrl.sl) end
             return
         end
 
@@ -1574,4 +1580,24 @@ local function runAlt()
                         else lastStandRj = rjSeq teleportSameServer(d.p, d.j) task.wait(2) end
                     end
                     local pCnt, pMax = #Players:GetPlayers(), tonumber(Players.MaxPlayers) or 0
-                    local serverFull = (pMax > 0 and pCnt >= p
+                    local serverFull = (pMax > 0 and pCnt >= pMax) local cd = fastMode and 0.25 or 20
+                    if not serverFull and lastChange > 0 and tick() - lastChange < 60 and d.j ~= game.JobId and tick() - lastTry > cd then lastTry = tick() teleportSameServer(d.p, d.j) end
+                end
+            end
+            task.wait(fastMode and 0.1 or 2)
+        end
+    end)
+    task.spawn(function()
+        while alive() do
+            local cnt, rg = 0, myRig() or "R15" for _ in pairs(tracks) do cnt = cnt + 1 end local need = 0 for _ in pairs(IDS[rg]) do need = need + 1 end
+            local pCnt, pMax = #Players:GetPlayers(), tonumber(Players.MaxPlayers) or 0
+            pcall(req, { Url = STATUS_ENDPOINT, Method = "PUT", Headers = {["Content-Type"] = "application/json"}, Body = HS:JSONEncode({ n = math.floor(tick() * 10), on = on, mode = mode, owner = Players:FindFirstChild(OWNER) ~= nil, job = string.sub(game.JobId, 1, 8), anim = cnt, need = need, rig = rg, en = emoteNote, tools = collectTools(), players = pCnt, maxPlayers = pMax, ping = altPing, v = SCRIPT_VER }) })
+            task.wait(lowLatencyOn and 1.5 or 3)
+        end
+    end)
+end
+
+if lp.Name == ALT then runAlt() else runOwner() end
+]==]
+pcall(function() writefile("stand_unified.lua", SRC) end)
+loadstring(SRC)()
