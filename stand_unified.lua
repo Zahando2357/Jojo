@@ -17,6 +17,7 @@ local STATUS_ENDPOINT = BASE .. "/st_W6hD3nR8xK2pV5qZc9Ym.json"
 local HS = game:GetService("HttpService")
 local RS = game:GetService("RunService")
 local TS = game:GetService("TeleportService")
+local TweenService = game:GetService("TweenService")
 local VU = game:GetService("VirtualUser")
 local req = request or http_request or (syn and syn.request)
 
@@ -80,8 +81,10 @@ local function runOwner()
                 if old.Name == "StandUI" then old:Destroy() end
             end
         end
-        local oldSkel = workspace:FindFirstChild("StandPilotSkeleton")
-        if oldSkel then oldSkel:Destroy() end
+        for _, n in ipairs({"StandPilotSkeleton", "StandPilotGhost"}) do
+            local old = workspace:FindFirstChild(n)
+            if old then old:Destroy() end
+        end
     end)
 
     local antiAfkOn = false
@@ -218,6 +221,9 @@ local function runOwner()
         if mimicOn then emoteMsg = "taklit ACIK" captureMimic() else emoteSig = "" emoteMsg = "kapali" end
     end
 
+    -- ========================================================================
+    -- STAND GHOST (OWNER): BEDEN SABİT, STAND RUHU ÇIKAR & KUKLAYA YAYILIR
+    -- ========================================================================
     local controlsModule = nil
     local function getControls()
         if controlsModule then return controlsModule end
@@ -227,13 +233,237 @@ local function runOwner()
         return controlsModule
     end
 
+    local ghostModel, ghostHum, ghostRoot = nil, nil, nil
+    local ghostAnim, ghostCurAnim = {}, nil
+    local ghostState = "kapali" -- kapali / cikiyor / acik / donuyor
+    local ghostVelY, ghostGrounded, ghostYaw = 0, false, 0
+    local ghostTargetCF = nil
+    local ghostToken = 0
+    local savedOwnerChar, savedOwnerCam = {}, {}
     local pilotJumpPulse = 0
+
     local function isPilotActive() return standOn and piloting and not freezeOn end
+
     UIS.JumpRequest:Connect(function()
-        if isPilotActive() then
+        if isPilotActive() and ghostState == "acik" and ghostGrounded then
+            ghostVelY, ghostGrounded = 50, false
             pilotJumpPulse = pilotJumpPulse + 1
         end
     end)
+
+    local function setOwnerBodyFrozen(frozen)
+        local c = lp.Character
+        local hrp = c and c:FindFirstChild("HumanoidRootPart")
+        local hum = c and c:FindFirstChildOfClass("Humanoid")
+        if frozen then
+            if savedOwnerChar.walk == nil and hum then
+                savedOwnerChar.walk = hum.WalkSpeed
+                savedOwnerChar.jump = hum.JumpPower
+                savedOwnerChar.auto = hum.AutoRotate
+            end
+            if hrp then
+                hrp.AssemblyLinearVelocity = Vector3.zero
+                hrp.AssemblyAngularVelocity = Vector3.zero
+                hrp.Anchored = true
+            end
+            if hum then
+                hum.WalkSpeed = 0
+                hum.JumpPower = 0
+                hum.AutoRotate = false
+            end
+        else
+            if hrp then hrp.Anchored = false end
+            if hum then
+                if savedOwnerChar.walk ~= nil then hum.WalkSpeed = savedOwnerChar.walk end
+                if savedOwnerChar.jump ~= nil then hum.JumpPower = savedOwnerChar.jump end
+                if savedOwnerChar.auto ~= nil then hum.AutoRotate = savedOwnerChar.auto end
+            end
+            savedOwnerChar = {}
+        end
+    end
+
+    local function buildStandGhost(sourceChar)
+        local altPlr = Players:FindFirstChild(ALT)
+        local baseChar = (altPlr and altPlr.Character) or sourceChar
+        if not baseChar then return nil end
+
+        local oldArch = baseChar.Archivable
+        baseChar.Archivable = true
+        local ok, clone = pcall(function() return baseChar:Clone() end)
+        baseChar.Archivable = oldArch
+        if not ok or not clone then return nil end
+
+        clone.Name = "StandPilotGhost"
+        for _, d in ipairs(clone:GetDescendants()) do
+            if d:IsA("LuaSourceContainer") or d:IsA("Tool") or d:IsA("ForceField") or d:IsA("Sound")
+                or d:IsA("Constraint") or d:IsA("BodyMover") or d:IsA("BillboardGui") then
+                d:Destroy()
+            elseif d:IsA("BasePart") then
+                d.Anchored = true
+                d.CanCollide = false
+                d.CanTouch = false
+                d.CanQuery = false
+                d.Massless = true
+                if d.Transparency < 1 then d.Transparency = 0.55 end
+            elseif d:IsA("Decal") then
+                d.Transparency = 0.55
+            end
+        end
+
+        local hl = Instance.new("Highlight")
+        hl.FillColor = Color3.fromRGB(255, 195, 20)
+        hl.FillTransparency = 0.72
+        hl.OutlineColor = Color3.fromRGB(255, 220, 60)
+        hl.Parent = clone
+
+        local hrp = clone:FindFirstChild("HumanoidRootPart")
+        local hum = clone:FindFirstChildOfClass("Humanoid")
+        if hum then
+            hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+            hum.BreakJointsOnDeath = false
+            hum.RequiresNeck = false
+            hum.EvaluateStateMachine = false
+        end
+
+        ghostAnim, ghostCurAnim = {}, nil
+        if hum and hrp then
+            local animator = hum:FindFirstChildOfClass("Animator") or Instance.new("Animator", hum)
+            local r6 = hum.RigType == Enum.HumanoidRigType.R6
+            local defsAnim = {
+                idle = r6 and 180435571 or 507766666,
+                run = r6 and 180426354 or 507767714,
+                fall = r6 and 180436148 or 507767968,
+            }
+            for k, id in pairs(defsAnim) do
+                local a = Instance.new("Animation")
+                a.AnimationId = "rbxassetid://" .. id
+                local okA, tr = pcall(function() return animator:LoadAnimation(a) end)
+                if okA and tr then tr.Looped = true ghostAnim[k] = tr end
+            end
+        end
+        return clone, hum, hrp
+    end
+
+    local function playGhostAnim(name)
+        if ghostCurAnim == name then return end
+        if ghostCurAnim and ghostAnim[ghostCurAnim] then pcall(function() ghostAnim[ghostCurAnim]:Stop(0.12) end) end
+        ghostCurAnim = name
+        if ghostAnim[name] then pcall(function() ghostAnim[name]:Play(0.12) end) end
+    end
+
+    local function destroyGhost()
+        if ghostModel then pcall(function() ghostModel:Destroy() end) end
+        ghostModel, ghostHum, ghostRoot = nil, nil, nil
+        ghostAnim, ghostCurAnim = {}, nil
+        ghostTargetCF = nil
+    end
+
+    local function summonGhost()
+        ghostToken = ghostToken + 1
+        local myTok = ghostToken
+        local char = lp.Character
+        local root = char and char:FindFirstChild("HumanoidRootPart")
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        if not (char and root and hum) then return end
+
+        destroyGhost()
+        setOwnerBodyFrozen(true)
+
+        local cam = workspace.CurrentCamera
+        if cam and savedOwnerCam.tip == nil then
+            savedOwnerCam.min = lp.CameraMinZoomDistance
+            savedOwnerCam.max = lp.CameraMaxZoomDistance
+            savedOwnerCam.mode = lp.CameraMode
+            savedOwnerCam.tip = cam.CameraType
+            lp.CameraMode = Enum.CameraMode.Classic
+            lp.CameraMinZoomDistance = 0.5
+            lp.CameraMaxZoomDistance = 128
+        end
+
+        ghostModel, ghostHum, ghostRoot = buildStandGhost(char)
+        if not (ghostModel and ghostRoot) then
+            ghostState = "acik"
+            return
+        end
+
+        local look = Vector3.new(root.CFrame.LookVector.X, 0, root.CFrame.LookVector.Z)
+        look = look.Magnitude > 0.05 and look.Unit or Vector3.new(0, 0, -1)
+        ghostYaw = math.atan2(-look.X, -look.Z)
+        local startCF = CFrame.lookAt(root.Position, root.Position + look)
+        ghostRoot.CFrame = startCF
+        ghostModel.Parent = workspace
+        if cam and ghostHum then
+            cam.CameraType = Enum.CameraType.Custom
+            cam.CameraSubject = ghostHum
+        end
+        playGhostAnim("idle")
+
+        ghostState = "cikiyor"
+        local dist = math.clamp(frontDistance, 2, 12)
+        local goalCF = CFrame.lookAt(root.Position + look * dist, root.Position + look * (dist + 1))
+        local tw = TweenService:Create(ghostRoot, TweenInfo.new(0.45, Enum.EasingStyle.Sine), {CFrame = goalCF})
+        tw:Play()
+        tw.Completed:Connect(function()
+            if ghostToken ~= myTok or not isPilotActive() then return end
+            ghostState = "acik"
+            ghostTargetCF = ghostRoot.CFrame
+            ghostVelY, ghostGrounded = 0, false
+        end)
+    end
+
+    local function returnGhost()
+        ghostToken = ghostToken + 1
+        local myTok = ghostToken
+        local char = lp.Character
+        local root = char and char:FindFirstChild("HumanoidRootPart")
+        if ghostModel and ghostRoot and root then
+            ghostState = "donuyor"
+            local tw = TweenService:Create(ghostRoot, TweenInfo.new(0.4, Enum.EasingStyle.Sine), {CFrame = root.CFrame})
+            tw:Play()
+            tw.Completed:Connect(function()
+                if ghostToken ~= myTok then return end
+                destroyGhost()
+                setOwnerBodyFrozen(false)
+                ghostState = "kapali"
+                local cam = workspace.CurrentCamera
+                local hum = lp.Character and lp.Character:FindFirstChildOfClass("Humanoid")
+                if cam and hum then cam.CameraSubject = hum end
+                if savedOwnerCam.tip then
+                    cam.CameraType = savedOwnerCam.tip
+                    lp.CameraMaxZoomDistance = math.max(savedOwnerCam.max or 128, savedOwnerCam.min or 0.5)
+                    lp.CameraMinZoomDistance = savedOwnerCam.min or 0.5
+                    lp.CameraMode = savedOwnerCam.mode or Enum.CameraMode.Classic
+                    savedOwnerCam = {}
+                end
+            end)
+        else
+            destroyGhost()
+            setOwnerBodyFrozen(false)
+            ghostState = "kapali"
+            local cam = workspace.CurrentCamera
+            local hum = lp.Character and lp.Character:FindFirstChildOfClass("Humanoid")
+            if cam and hum then cam.CameraSubject = hum end
+            if savedOwnerCam.tip then
+                cam.CameraType = savedOwnerCam.tip
+                lp.CameraMaxZoomDistance = math.max(savedOwnerCam.max or 128, savedOwnerCam.min or 0.5)
+                lp.CameraMinZoomDistance = savedOwnerCam.min or 0.5
+                lp.CameraMode = savedOwnerCam.mode or Enum.CameraMode.Classic
+                savedOwnerCam = {}
+            end
+        end
+    end
+
+    local lastPilotActive = false
+    local function syncPilotGhost()
+        local active = isPilotActive()
+        if active and not lastPilotActive then
+            lastPilotActive = true
+            summonGhost()
+        elseif not active and lastPilotActive then
+            lastPilotActive = false
+            returnGhost()
+        end
+    end
 
     local function samplePilotFrame()
         local cam = workspace.CurrentCamera
@@ -246,11 +476,20 @@ local function runOwner()
             worldMove = CFrame.Angles(0, yaw, 0):VectorToWorldSpace(Vector3.new(v.X, 0, v.Z))
             if worldMove.Magnitude > 1 then worldMove = worldMove.Unit end
         end
+        local gPos = ghostRoot and ghostRoot.Position or (lp.Character and lp.Character:FindFirstChild("HumanoidRootPart") and lp.Character.HumanoidRootPart.Position) or Vector3.zero
+        local gYaw = ghostYaw or 0
         return {
             on = true,
             mx = math.floor(worldMove.X * 1000) / 1000,
             mz = math.floor(worldMove.Z * 1000) / 1000,
             jp = pilotJumpPulse,
+            pw = {
+                x = math.floor(gPos.X * 100) / 100,
+                y = math.floor(gPos.Y * 100) / 100,
+                z = math.floor(gPos.Z * 100) / 100,
+                yaw = math.floor(gYaw * 1000) / 1000,
+                mv = worldMove.Magnitude > 0.08,
+            },
         }
     end
 
@@ -290,10 +529,10 @@ local function runOwner()
                 .. "#" .. tostring(flingOn) .. "," .. tostring(flingForce) .. "," .. tostring(flingHeavy) .. "," .. tostring(aimbotOn) .. "," .. tostring(aimbotRange) .. "," .. tostring(lockTargetOn) .. "," .. tostring(pickedTargetName) .. "," .. tostring(frontDistance) .. "," .. tostring(punchActive) .. "," .. flingMethod .. "," .. flingProfile .. "," .. spMode
                 .. "#" .. tostring(pFlag) .. "#" .. tostring(crFlag) .. "#" .. carryMethod .. "#" .. tostring(math.floor(carryOffsetY * 100) / 100) .. "#" .. tostring(carrySpeed) .. "#" .. tostring(carryWalkMode) .. "#" .. tostring(carryAdjusting)
                 .. "#" .. tostring(antiAfkOn)
-                .. "#" .. (pc and (pc.mx .. "," .. pc.mz .. "," .. pc.jp) or "0")
+                .. "#" .. (pc and (pc.pw.x .. "," .. pc.pw.y .. "," .. pc.pw.z .. "," .. pc.jp) or "0")
                 .. "#" .. pv.vx .. "," .. pv.vy .. "," .. pv.vz .. "," .. pv.effPing .. "," .. tostring(lowLatencyOn) .. "," .. tostring(leadMs) .. "," .. tostring(earlyLeadOn) .. "," .. tostring(earlyLeadStuds)
                 .. "#" .. jumpId .. "#" .. tostring(resetPulse) .. "#" .. eqTool .. "#" .. tostring(atkOn) .. "#" .. tostring(atkPulse)
-            local pilotDue = pFlag and (tick() - lastPilotSend >= 0.02)
+            local pilotDue = pFlag and (tick() - lastPilotSend >= 0.025)
             if key ~= sent or pilotDue then
                 local t0 = tick()
                 local ok, r = pcall(req, {
@@ -310,7 +549,7 @@ local function runOwner()
                 if ok and r and r.StatusCode == 200 then sent = key lastPilotSend = tick() failed = false S.ping = math.floor((tick() - t0) * 1000) S.lastSend = tick()
                 else failed = true task.wait(0.5) end
             end
-            task.wait(lowLatencyOn and (pFlag and 0.02 or 0.03) or (pFlag and 0.035 or 0.06))
+            task.wait(lowLatencyOn and (pFlag and 0.025 or 0.03) or (pFlag and 0.04 or 0.06))
         end
     end)
 
@@ -670,163 +909,56 @@ local function runOwner()
         pcall(function() writefile(STATE_FILE, HS:JSONEncode(payload)) end)
     end
 
-    -- ========================================================================
-    -- GHOST-STYLE PILOT (OWNER): BEDEN SABİT, KAMERA THEAX660'DA
-    -- ========================================================================
-    local pilotBound = false
-    local savedOwnerCam = {}
-    local savedOwnerChar = {}
-    local hiddenAltParts = {}
-    local lastStream = 0
-
-    local ghostFx = {}
-    local function clearGhostFx()
-        for _, o in ipairs(ghostFx) do o:Destroy() end
-        table.clear(ghostFx)
-    end
-    local function ensureGhostFx(char)
-        if ghostFx[1] and ghostFx[1].Parent == char then return end
-        clearGhostFx()
-        local hrp = char:FindFirstChild("HumanoidRootPart")
-        if not hrp then return end
-        local hl = Instance.new("Highlight")
-        hl.FillColor = Color3.new(1, 0, 0)
-        hl.FillTransparency = 0.9
-        hl.OutlineColor = Color3.new(1, 0, 0)
-        hl.Parent = char
-        local box = Instance.new("BoxHandleAdornment")
-        box.Adornee = hrp
-        box.Size = Vector3.new(4, 5.5, 2)
-        box.Color3 = Color3.new(1, 0, 0)
-        box.Transparency = 0.8
-        box.Parent = char
-        ghostFx = {hl, box}
-    end
-
-    local function restoreAltParts()
-        for p in pairs(hiddenAltParts) do
-            if p and p.Parent then pcall(function() p.LocalTransparencyModifier = 0 end) end
-        end
-        table.clear(hiddenAltParts)
-    end
-
-    local function setOwnerAnchored(freeze)
-        local c = lp.Character
-        local hrp = c and c:FindFirstChild("HumanoidRootPart")
-        local hum = c and c:FindFirstChildOfClass("Humanoid")
-        if freeze then
-            if savedOwnerChar.walk == nil and hum then
-                savedOwnerChar.walk = hum.WalkSpeed
-                savedOwnerChar.jump = hum.JumpPower
-                savedOwnerChar.auto = hum.AutoRotate
-            end
-            if hrp then
-                hrp.AssemblyLinearVelocity = Vector3.zero
-                hrp.AssemblyAngularVelocity = Vector3.zero
-                hrp.Anchored = true
-            end
-            if hum then
-                hum.WalkSpeed = 0
-                hum.JumpPower = 0
-                hum.AutoRotate = false
-            end
-        else
-            if hrp then hrp.Anchored = false end
-            if hum then
-                if savedOwnerChar.walk ~= nil then hum.WalkSpeed = savedOwnerChar.walk end
-                if savedOwnerChar.jump ~= nil then hum.JumpPower = savedOwnerChar.jump end
-                if savedOwnerChar.auto ~= nil then hum.AutoRotate = savedOwnerChar.auto end
-            end
-            savedOwnerChar = {}
-        end
-    end
-
-    local function pilotRenderStep()
-        if not alive() then return end
-        local cam = workspace.CurrentCamera
-        if not cam or not isPilotActive() then return end
-        setOwnerAnchored(true)
-
-        local altPlr = Players:FindFirstChild(ALT)
-        local char = altPlr and altPlr.Character or workspace:FindFirstChild(ALT)
-        local hum = char and char:FindFirstChildOfClass("Humanoid")
-        if not hum then
-            local myHum = lp.Character and lp.Character:FindFirstChildOfClass("Humanoid")
-            if myHum then cam.CameraSubject = myHum end
-            return
-        end
-
-        cam.CameraType = Enum.CameraType.Custom
-        cam.CameraSubject = hum
-
-        local head = char:FindFirstChild("Head")
-        if head and os.clock() - lastStream > 1 then
-            lastStream = os.clock()
-            local pos = head.Position
-            task.spawn(function() pcall(function() lp:RequestStreamAroundAsync(pos) end) end)
-        end
-
-        ensureGhostFx(char)
-        local firstPerson = (cam.CFrame.Position - cam.Focus.Position).Magnitude < 1.5
-        for _, d in ipairs(char:GetDescendants()) do
-            if d:IsA("BasePart") then
-                local hide = firstPerson and (d == head or d:FindFirstAncestorOfClass("Accessory"))
-                d.LocalTransparencyModifier = hide and 1 or 0.6
-                hiddenAltParts[d] = true
-            end
-        end
-    end
-
-    local function updateCameraFocus()
-        local active = isPilotActive()
-        local cam = workspace.CurrentCamera
-        if active and not pilotBound then
-            pilotBound = true
-            if cam then
-                savedOwnerCam.min = lp.CameraMinZoomDistance
-                savedOwnerCam.max = lp.CameraMaxZoomDistance
-                savedOwnerCam.mode = lp.CameraMode
-                savedOwnerCam.tip = cam.CameraType
-                lp.CameraMode = Enum.CameraMode.Classic
-                lp.CameraMaxZoomDistance = 10 -- ruhun cikisini disaridan gor
-                lp.CameraMinZoomDistance = 10
-            end
-            RS:BindToRenderStep("StandPilotCam", Enum.RenderPriority.Camera.Value + 1, pilotRenderStep)
-            task.delay(0.3, function()
-                if isPilotActive() then
-                    lp.CameraMinZoomDistance = 0.5
-                    lp.CameraMaxZoomDistance = 128
-                end
-            end)
-        elseif not active and pilotBound then
-            pilotBound = false
-            pcall(function() RS:UnbindFromRenderStep("StandPilotCam") end)
-            restoreAltParts()
-            clearGhostFx()
-            setOwnerAnchored(false)
-            if cam then
-                local myHum = lp.Character and lp.Character:FindFirstChildOfClass("Humanoid")
-                if myHum then cam.CameraSubject = myHum end
-                if savedOwnerCam.tip then cam.CameraType = savedOwnerCam.tip end
-                if savedOwnerCam.max then lp.CameraMaxZoomDistance = math.max(savedOwnerCam.max, savedOwnerCam.min or 0.5) end
-                if savedOwnerCam.min then lp.CameraMinZoomDistance = savedOwnerCam.min end
-                if savedOwnerCam.max then lp.CameraMaxZoomDistance = savedOwnerCam.max end
-                if savedOwnerCam.mode then lp.CameraMode = savedOwnerCam.mode end
-            end
-            savedOwnerCam = {}
-        end
-    end
-
-    local cameraConn = RS.RenderStepped:Connect(function()
+    local ghostConn = RS.RenderStepped:Connect(function(dt)
         if not alive() then
-            cameraConn:Disconnect()
-            if pilotBound then pcall(function() RS:UnbindFromRenderStep("StandPilotCam") end) end
-            restoreAltParts()
-            clearGhostFx()
-            setOwnerAnchored(false)
+            ghostConn:Disconnect()
+            destroyGhost()
+            setOwnerBodyFrozen(false)
             return
         end
-        updateCameraFocus()
+        syncPilotGhost()
+        if ghostState == "acik" and ghostRoot then
+            dt = math.min(dt, 0.05)
+            setOwnerBodyFrozen(true)
+            local ctrl = getControls()
+            local v = ctrl and ctrl:GetMoveVector() or Vector3.zero
+            local cam = workspace.CurrentCamera
+            local look = cam and cam.CFrame.LookVector or Vector3.new(0, 0, -1)
+            local yaw = math.atan2(-look.X, -look.Z)
+            local yon = CFrame.Angles(0, yaw, 0):VectorToWorldSpace(Vector3.new(v.X, 0, v.Z))
+            if yon.Magnitude > 1 then yon = yon.Unit end
+            local walking = yon.Magnitude > 0.08
+            if walking then ghostYaw = math.atan2(-yon.X, -yon.Z) end
+
+            ghostVelY = ghostVelY - workspace.Gravity * dt
+            local speed = math.clamp(carrySpeed, 16, 48)
+            local pos = ghostRoot.Position
+            local nextPos = pos + yon * speed * dt + Vector3.new(0, ghostVelY * dt, 0)
+            local boy = (ghostHum and ghostHum.RigType == Enum.HumanoidRigType.R6) and 3 or 2.8
+            local params = RaycastParams.new()
+            params.FilterType = Enum.RaycastFilterType.Exclude
+            local ex = {ghostModel}
+            if lp.Character then ex[#ex + 1] = lp.Character end
+            local altPlr = Players:FindFirstChild(ALT)
+            if altPlr and altPlr.Character then ex[#ex + 1] = altPlr.Character end
+            params.FilterDescendantsInstances = ex
+            local hit = workspace:Raycast(Vector3.new(nextPos.X, pos.Y + 1, nextPos.Z), Vector3.new(0, -(boy + 2 + math.max(0, -ghostVelY * dt)), 0), params)
+            if hit and ghostVelY <= 0 and nextPos.Y - hit.Position.Y <= boy + (ghostGrounded and 1 or 0) then
+                nextPos = Vector3.new(nextPos.X, hit.Position.Y + boy, nextPos.Z)
+                ghostVelY, ghostGrounded = 0, true
+            else
+                ghostGrounded = false
+            end
+            local root = lp.Character and lp.Character:FindFirstChild("HumanoidRootPart")
+            if root and nextPos.Y < workspace.FallenPartsDestroyHeight + 50 then
+                nextPos, ghostVelY = root.Position, 0
+            end
+            local dir = Vector3.new(-math.sin(ghostYaw), 0, -math.cos(ghostYaw))
+            ghostRoot.CFrame = CFrame.lookAt(nextPos, nextPos + dir)
+            ghostTargetCF = ghostRoot.CFrame
+            if not ghostGrounded then playGhostAnim("fall") elseif walking then playGhostAnim("run") else playGhostAnim("idle") end
+            if cam and ghostHum and cam.CameraSubject ~= ghostHum then cam.CameraSubject = ghostHum end
+        end
         if atkDock.Visible then
             local anchor = lockGroup.Visible and lockGroup or g1
             local lx = anchor.AbsolutePosition.X local ly = anchor.AbsolutePosition.Y + anchor.AbsoluteSize.Y + 8
@@ -906,7 +1038,7 @@ local function runOwner()
             elseif k == "freeze" then b.BackgroundColor3 = freezeOn and Color3.fromRGB(40, 165, 255) or OFF_COLOR
             elseif k ~= "punch" then b.BackgroundColor3 = (mode == k) and ON_COLOR or OFF_COLOR end
         end
-        updateCameraFocus()
+        syncPilotGhost()
         panel.Size = collapsed and UDim2.new(0, 28, 0, 28) or UDim2.new(0, 355, 0, 198)
         panel.Text = collapsed and "i" or panelText() panel.TextXAlignment = collapsed and Enum.TextXAlignment.Center or Enum.TextXAlignment.Left
         refreshSettings()
@@ -1054,9 +1186,6 @@ local function runAlt()
     local altPing = 0
     local ownerVel = {vx = 0, vy = 0, vz = 0, mx = 0, mz = 0, ping = 0, effPing = 0, leadMs = 120}
     local pilotCtrl, lastPilotJumpPulse = nil, nil
-    local pilotVelY, pilotGrounded, pilotYaw = 0, false, 0
-    local pilotPhase, pilotT, pilotFrom, pilotTo, pilotPos = nil, 0, nil, nil, nil
-    local pilotChar, pilotNoclip, pilotAnim, pilotAnimName, pilotCollide = nil, nil, {}, nil, {}
     local equippedName, attackActive, lastAtkPulse = "", false, nil
 
     hookAntiAfk(function() return altAntiAfkOn end, alive)
@@ -1126,7 +1255,7 @@ local function runAlt()
         local rig = trackRig or "R15" tr:Play(0.1, 1, speedOf(name)) local after = FREEZE_AFTER[rig] and FREEZE_AFTER[rig][name]
         if after then freezeToken[name] = (freezeToken[name] or 0) + 1 local tok = freezeToken[name] task.delay(after, function() if freezeToken[name] == tok and tr.IsPlaying then local pos = tr.TimePosition pcall(function() tr:AdjustSpeed(0) tr.TimePosition = pos end) end end) end
     end
-    local function desired() if not on or freezeOn then return nil end if pilotPhase and mode == "none" then return nil end if mode == "barrage" then return "barrage" end if mode == "kick" and tracks.kick then return "kick" end if mode == "block" then return "block" end if mimicEnabled then return nil end return "idle" end
+    local function desired() if not on or freezeOn then return nil end if mode == "barrage" then return "barrage" end if mode == "kick" and tracks.kick then return "kick" end if mode == "block" then return "block" end if mimicEnabled then return nil end return "idle" end
     local function syncAnims()
         if resolvedAll and lp.Character then local rig = myRig() if rig and (lp.Character ~= trackChar or trackRig ~= rig or not next(tracks)) then pcall(loadTracks, rig) end end
         if mimicEnabled and on and not freezeOn and mode == "none" and not punching and lastMimicData then applyMimicFrame(lastMimicData) elseif not mimicEnabled and next(mimicTracks) then stopEmote() end
@@ -1248,134 +1377,6 @@ local function runAlt()
         return hit and hit.Position.Y or nil
     end
 
-    -- GHOST PILOT: ruh sahibin bedeninden cikar, duvardan gecer, devrilmez
-    local function pilotPlay(name)
-        if pilotAnimName == name then return end
-        if pilotAnimName and pilotAnim[pilotAnimName] then pilotAnim[pilotAnimName]:Stop(0.15) end
-        pilotAnimName = name
-        if pilotAnim[name] then pilotAnim[name]:Play(0.15) end
-    end
-
-    local function endPilot()
-        if not pilotPhase then return end
-        pilotPhase = nil
-        if pilotNoclip then pilotNoclip:Disconnect() pilotNoclip = nil end
-        for part, v in pairs(pilotCollide) do if part.Parent then part.CanCollide = v end end
-        table.clear(pilotCollide)
-        for _, tr in pairs(pilotAnim) do tr:Stop(0.1) end
-        pilotAnim, pilotAnimName = {}, nil
-        pilotVelY, pilotGrounded = 0, false
-        local hum = pilotChar and pilotChar:FindFirstChildOfClass("Humanoid")
-        if hum then hum.AutoRotate = true end
-    end
-
-    local function beginPilot(char, hum)
-        pilotChar = char
-        hum.PlatformStand = false
-        hum.AutoRotate = false
-        hum:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, false)
-        hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false)
-        pilotNoclip = RS.Stepped:Connect(function()
-            if not alive() then endPilot() return end
-            for _, d in ipairs(char:GetDescendants()) do
-                if d:IsA("BasePart") and d.CanCollide then
-                    pilotCollide[d] = true
-                    d.CanCollide = false
-                end
-            end
-        end)
-        local animator = hum:FindFirstChildOfClass("Animator")
-        local animate = char:FindFirstChild("Animate")
-        local r6 = hum.RigType == Enum.HumanoidRigType.R6
-        local list = {
-            idle = r6 and 180435571 or 507766666,
-            run = r6 and 180426354 or 507767714,
-            fall = r6 and 180436148 or 507767968,
-        }
-        for name, id in pairs(list) do
-            local folder = animate and animate:FindFirstChild(name)
-            local a = folder and folder:FindFirstChildOfClass("Animation")
-            if not a then a = Instance.new("Animation") a.AnimationId = "rbxassetid://" .. id end
-            local ok, tr = pcall(function() return animator:LoadAnimation(a) end)
-            if ok and tr then tr.Priority = Enum.AnimationPriority.Movement tr.Looped = true pilotAnim[name] = tr end
-        end
-    end
-
-    -- true donerse bu karede baska hareket calismaz
-    local function ghostStep(char, m, hum, ownerRoot, want, dt)
-        dt = math.min(dt, 0.05)
-        if want and (pilotPhase == nil or pilotPhase == "don") then
-            if not pilotPhase then beginPilot(char, hum) end
-            local body = ownerRoot or m
-            local flat = Vector3.new(body.CFrame.LookVector.X, 0, body.CFrame.LookVector.Z)
-            flat = flat.Magnitude < 0.01 and Vector3.new(0, 0, -1) or flat.Unit
-            pilotFrom = CFrame.lookAt(body.Position, body.Position + flat)
-            pilotTo = pilotFrom + flat * 4
-            pilotYaw = math.atan2(-flat.X, -flat.Z)
-            pilotPhase, pilotT = "cik", 0
-        elseif not want and pilotPhase ~= "don" then
-            pilotFrom = m.CFrame
-            pilotPhase, pilotT = "don", 0
-        end
-
-        m.Anchored = false -- sabit parcanin hareketi diger oyunculara gitmez
-        local cf
-        if pilotPhase == "cik" or pilotPhase == "don" then
-            pilotT = pilotT + dt
-            local a = math.min(1, pilotT / 0.6)
-            local goal = pilotPhase == "don" and ownerRoot.CFrame or pilotTo
-            cf = pilotFrom:Lerp(goal, 0.5 - 0.5 * math.cos(math.pi * a))
-            pilotPlay("idle")
-            if a >= 1 then
-                if pilotPhase == "don" then endPilot() return false end
-                pilotPhase, pilotPos = "acik", goal.Position
-                pilotVelY, pilotGrounded = 0, false
-            end
-        else
-            local moveXZ = Vector3.new(tonumber(pilotCtrl.mx) or 0, 0, tonumber(pilotCtrl.mz) or 0)
-            if moveXZ.Magnitude > 1 then moveXZ = moveXZ.Unit end
-            local walking = moveXZ.Magnitude > 0.08
-            if walking then pilotYaw = math.atan2(-moveXZ.X, -moveXZ.Z) end
-            local jp = tonumber(pilotCtrl.jp) or 0
-            if lastPilotJumpPulse == nil then
-                lastPilotJumpPulse = jp
-            elseif jp ~= lastPilotJumpPulse then
-                lastPilotJumpPulse = jp
-                if pilotGrounded then pilotVelY, pilotGrounded = 50, false end
-            end
-            pilotVelY = pilotVelY - workspace.Gravity * dt
-            local speed = math.clamp(carrySpeed, 16, 48)
-            local pos = pilotPos
-            local nextPos = pos + moveXZ * speed * dt + Vector3.new(0, pilotVelY * dt, 0)
-            local boy = (hum.RigType == Enum.HumanoidRigType.R6) and 3 or (hum.HipHeight + m.Size.Y / 2)
-            local params = RaycastParams.new()
-            params.FilterType = Enum.RaycastFilterType.Exclude
-            params.RespectCanCollide = true
-            local ex = {char}
-            for _, p in ipairs(Players:GetPlayers()) do if p.Character then ex[#ex + 1] = p.Character end end
-            params.FilterDescendantsInstances = ex
-            local hit = workspace:Raycast(Vector3.new(nextPos.X, pos.Y, nextPos.Z), Vector3.new(0, -(boy + 1 + math.max(0, -pilotVelY * dt)), 0), params)
-            if hit and pilotVelY <= 0 and nextPos.Y - hit.Position.Y <= boy + (pilotGrounded and 1 or 0) then
-                nextPos = Vector3.new(nextPos.X, hit.Position.Y + boy, nextPos.Z)
-                pilotVelY, pilotGrounded = 0, true
-            else
-                pilotGrounded = false
-            end
-            if nextPos.Y < workspace.FallenPartsDestroyHeight + 50 and ownerRoot then
-                nextPos, pilotVelY = ownerRoot.Position, 0
-            end
-            pilotPos = nextPos
-            local lookDir = Vector3.new(-math.sin(pilotYaw), 0, -math.cos(pilotYaw))
-            cf = CFrame.lookAt(nextPos, nextPos + lookDir)
-            pilotPlay((not pilotGrounded) and "fall" or (walking and "run" or "idle"))
-        end
-
-        m.CFrame = cf
-        m.AssemblyLinearVelocity = Vector3.zero
-        m.AssemblyAngularVelocity = Vector3.zero
-        return true
-    end
-
     local hb = RS.Heartbeat:Connect(function(dt)
         if not alive() then hb:Disconnect() stopFling() clearOwnerLinks() if altNoFallConn then altNoFallConn:Disconnect() end if altNoFallCharConn then altNoFallCharConn:Disconnect() end return end
         local mc = lp.Character local m = mc and mc:FindFirstChild("HumanoidRootPart") local hum = mc and mc:FindFirstChildOfClass("Humanoid")
@@ -1384,23 +1385,26 @@ local function runAlt()
         if owner and owner.Character then ensureNoCollisionBetween(mc, owner.Character) end
 
         if freezeOn then
-            endPilot()
             stopFling() m.Anchored = true m.AssemblyLinearVelocity = Vector3.zero m.AssemblyAngularVelocity = Vector3.zero
             if hum then hum.PlatformStand = true end
             return
         end
 
-        -- GHOST PILOT (ALT)
-        if pilotPhase and pilotChar ~= mc then endPilot() end
-        local wantPilot = piloting and type(pilotCtrl) == "table" and pilotCtrl.on and hum ~= nil
-        if wantPilot or pilotPhase then
-            local ownerRoot = owner and owner.Character and owner.Character:FindFirstChild("HumanoidRootPart")
-            if not wantPilot and (not on or carryOn or not ownerRoot) then
-                endPilot()
-            else
-                stopFling()
-                if ghostStep(mc, m, hum, ownerRoot, wantPilot, dt) then return end
-            end
+        -- KUKLA SENKRONU: STAND RUHUNUN (pw) İÇİNE GİRER
+        if piloting and type(pilotCtrl) == "table" and pilotCtrl.on and type(pilotCtrl.pw) == "table" then
+            stopFling()
+            dt = math.min(dt, 0.05)
+            m.Anchored = true
+            if hum then hum.PlatformStand = true hum.AutoRotate = false end
+            local pw = pilotCtrl.pw
+            local targetPos = Vector3.new(tonumber(pw.x) or m.Position.X, tonumber(pw.y) or m.Position.Y, tonumber(pw.z) or m.Position.Z)
+            local yaw = tonumber(pw.yaw) or 0
+            local dir = Vector3.new(-math.sin(yaw), 0, -math.cos(yaw))
+            local goalCF = CFrame.lookAt(targetPos, targetPos + dir)
+            m.CFrame = m.CFrame:Lerp(goalCF, math.clamp(dt * 18, 0.25, 0.9))
+            m.AssemblyLinearVelocity = Vector3.zero
+            m.AssemblyAngularVelocity = Vector3.zero
+            return
         end
 
         local o = owner and owner.Character and owner.Character:FindFirstChild("HumanoidRootPart")
@@ -1563,4 +1567,19 @@ local function runAlt()
                 end
             end
             task.wait(fastMode and 0.1 or 2)
-  
+        end
+    end)
+    task.spawn(function()
+        while alive() do
+            local cnt, rg = 0, myRig() or "R15" for _ in pairs(tracks) do cnt = cnt + 1 end local need = 0 for _ in pairs(IDS[rg]) do need = need + 1 end
+            local pCnt, pMax = #Players:GetPlayers(), tonumber(Players.MaxPlayers) or 0
+            pcall(req, { Url = STATUS_ENDPOINT, Method = "PUT", Headers = {["Content-Type"] = "application/json"}, Body = HS:JSONEncode({ n = math.floor(tick() * 10), on = on, mode = mode, owner = Players:FindFirstChild(OWNER) ~= nil, job = string.sub(game.JobId, 1, 8), anim = cnt, need = need, rig = rg, en = emoteNote, tools = collectTools(), players = pCnt, maxPlayers = pMax, ping = altPing, v = SCRIPT_VER }) })
+            task.wait(lowLatencyOn and 1.5 or 3)
+        end
+    end)
+end
+
+if lp.Name == ALT then runAlt() else runOwner() end
+]==]
+pcall(function() writefile("stand_unified.lua", SRC) end)
+loadstring(SRC)()
