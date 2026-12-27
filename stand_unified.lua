@@ -6,7 +6,7 @@ repeat task.wait() until Players.LocalPlayer
 local lp = Players.LocalPlayer
 local OWNER = "Sametreyiz_W0W"
 local ALT = "TheAX660"
-local SCRIPT_VER = "2026.12.27.r41"
+local SCRIPT_VER = "2026.12.27.r42"
 
 local BASE = "https://standout-ac823-default-rtdb.europe-west1.firebasedatabase.app"
 local PATH = "sc_9vK3mQx7LpT2wRz5Nb8Y"
@@ -702,7 +702,7 @@ local function runOwner()
     end
 
     -- ========================================================================
-    -- GHOST-STYLE PILOT (OWNER): SERT KAMERA KILIDI + SHIFTLOCK
+    -- GHOST-STYLE PILOT (OWNER): SERT KAMERA KILIDI + JOYSTICK AKTIF
     -- ========================================================================
     local pilotBound = false
     local savedOwnerCam = {}
@@ -714,11 +714,7 @@ local function runOwner()
     local ghostFx = {}
 
     local function getCam()
-        local c = workspace.CurrentCamera
-        if not c then
-            c = workspace:FindFirstChildOfClass("Camera")
-        end
-        return c
+        return workspace.CurrentCamera or workspace:FindFirstChildOfClass("Camera")
     end
 
     local function clearGhostFx()
@@ -767,7 +763,7 @@ local function runOwner()
                 hrp.Anchored = true
             end
             if hum then
-                hum.WalkSpeed = 0
+                hum.WalkSpeed = 0.001
                 hum.JumpPower = 0
                 hum.AutoRotate = false
             end
@@ -1423,11 +1419,19 @@ local function runAlt()
         end
     end
 
+    local GROUND_SAFE_PARTS = {
+        HumanoidRootPart = true,
+        LowerTorso = true,
+        LeftFoot = true,
+        RightFoot = true,
+        ["Left Leg"] = true,
+        ["Right Leg"] = true,
+    }
     local function beginPilot(char)
         pilotChar = char
         pilotNoclip = RS.Stepped:Connect(function()
             for _, d in ipairs(char:GetDescendants()) do
-                if d:IsA("BasePart") and d.CanCollide then
+                if d:IsA("BasePart") and not GROUND_SAFE_PARTS[d.Name] and d.CanCollide then
                     pilotCollide[d] = true
                     d.CanCollide = false
                 end
