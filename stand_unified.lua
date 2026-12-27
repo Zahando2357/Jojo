@@ -6,7 +6,7 @@ repeat task.wait() until Players.LocalPlayer
 local lp = Players.LocalPlayer
 local OWNER = "Sametreyiz_W0W"
 local ALT = "TheAX660"
-local SCRIPT_VER = "2026.12.27.r45"
+local SCRIPT_VER = "2026.12.27.r46"
 local STAND_BUNDLE_ID = "151877143230027"
 
 local BASE = "https://standout-ac823-default-rtdb.europe-west1.firebasedatabase.app"
@@ -33,11 +33,13 @@ local function parseVerRev(v)
 end
 
 local function armTeleportReload()
+    local ENV = (getgenv and getgenv()) or _G
     pcall(function()
         if writefile then writefile("stand_unified.lua", SRC) end
         local q = queue_on_teleport or (syn and syn.queue_on_teleport)
-        if q then
-            q('local ENV=(getgenv and getgenv()) or _G; ENV.StandForceReload=true; if isfile and isfile("stand_unified.lua") then loadstring(readfile("stand_unified.lua"))() end')
+        if q and not ENV.StandQueueArmed then
+            ENV.StandQueueArmed = true
+            q('local ENV=(getgenv and getgenv()) or _G; ENV.StandQueueArmed=false; ENV.StandForceReload=true; if isfile and isfile("stand_unified.lua") then loadstring(readfile("stand_unified.lua"))() end')
         end
     end)
 end
@@ -865,7 +867,12 @@ local function runOwner()
     local function verStatusLine()
         local altVer = S.altInfo and tostring(S.altInfo.v or "") or ""
         if altVer == "" then return "Surum: " .. SCRIPT_VER .. " | Yan: -" end
-        if parseVerRev(altVer) < parseVerRev(SCRIPT_VER) then return "Surum: ESKI (" .. altVer .. " -> " .. SCRIPT_VER .. ", oto rejoin)" end
+        if parseVerRev(altVer) < parseVerRev(SCRIPT_VER) then
+            if S.altInfo and S.altInfo.vblk == SCRIPT_VER then
+                return "Surum: ESKI (" .. altVer .. ", oto rejoin durdu)"
+            end
+            return "Surum: ESKI (" .. altVer .. " -> " .. SCRIPT_VER .. ", oto rejoin)"
+        end
         return "Surum: GUNCEL (" .. SCRIPT_VER .. ")"
     end
 
@@ -955,7 +962,7 @@ local function runOwner()
         refresh() clearSaveBtn.Text = "Kayit Silindi" task.delay(0.9, function() if clearSaveBtn then clearSaveBtn.Text = "Kaydi Sifirla (Tus & Ayar)" end end)
     end)
     bindTap(rejoinBtn, function()
-        saveState() rejoinBtn.Text = "Stand Rejoin Gonderiliyor..." armTeleportReload() standRejoinSeq = math.floor(tick() * 1000)
+        saveState() rejoinBtn.Text = "Stand Rejoin Gonderiliyor..." ENV.StandQueueArmed = false armTeleportReload() standRejoinSeq = math.floor(tick() * 1000)
         pcall(req, { Url = JOIN_ENDPOINT, Method = "PUT", Headers = {["Content-Type"] = "application/json"}, Body = HS:JSONEncode({p = game.PlaceId, j = game.JobId, fj = true, ll = lowLatencyOn, lead = leadMs, ping = S.ping, t = os.clock(), rj = standRejoinSeq, tv = SCRIPT_VER, vs = verSyncSeq, v = SCRIPT_VER}) })
         task.delay(0.35, function() teleportSameServer(game.PlaceId, game.JobId) end)
     end)
@@ -993,7 +1000,8 @@ local function runOwner()
         while alive() do
             local interval = fastJoinOn and 0.1 or 10
             local altVer = S.altInfo and tostring(S.altInfo.v or "") or ""
-            local altOutdated = (altVer ~= "" and parseVerRev(altVer) < parseVerRev(SCRIPT_VER))
+            local altBlocked = S.altInfo and (tostring(S.altInfo.vblk or "") == SCRIPT_VER)
+            local altOutdated = (not altBlocked) and (altVer ~= "" and parseVerRev(altVer) < parseVerRev(SCRIPT_VER))
             local needVerPublish = altOutdated and (lastPublishedAltVer ~= altVer)
             if needVerPublish then lastPublishedAltVer = altVer verSyncSeq = math.floor(tick() * 1000) end
             if tick() - lastJoinSend >= interval or needVerPublish then
@@ -1376,6 +1384,8 @@ local function runAlt()
     task.spawn(function() while alive() do poll() task.wait(lowLatencyOn and 0.015 or 0.045) end end)
 
     local lastTry, lastT, lastChange, lastStandRj, lastVerSync = 0, nil, 0, nil, nil
+    ENV.StandVerAttempts = ENV.StandVerAttempts or {}
+    local verBlockedTarget = nil
     task.spawn(function()
         while alive() and AUTO_JOIN do
             local ok, r = pcall(req, {Url = JOIN_ENDPOINT, Method = "GET"}) local fastMode = false
@@ -1386,10 +1396,27 @@ local function runAlt()
                     local t = tostring(d.t or "") if t ~= lastT then if lastT ~= nil then lastChange = tick() end lastT = t end
                     local targetVer = tostring(d.tv or d.v or "") local vsSeq = tonumber(d.vs)
                     local myRev, targetRev = parseVerRev(SCRIPT_VER), parseVerRev(targetVer)
-                    if targetRev > myRev and tick() - lastTry > 12 then lastTry = tick() teleportSameServer(d.p, d.j) task.wait(2)
-                    elseif vsSeq and vsSeq ~= lastVerSync then if lastVerSync == nil then lastVerSync = vsSeq else lastVerSync = vsSeq if targetRev > myRev and tick() - lastTry > 12 then lastTry = tick() teleportSameServer(d.p, d.j) task.wait(2) end end end
+                    local attempts = (targetVer ~= "" and (ENV.StandVerAttempts[targetVer] or 0)) or 0
+                    if targetRev > myRev and attempts >= 2 then
+                        verBlockedTarget = targetVer
+                    elseif targetRev > myRev and tick() - lastTry > 15 then
+                        lastTry = tick()
+                        ENV.StandVerAttempts[targetVer] = attempts + 1
+                        teleportSameServer(d.p, d.j)
+                        task.wait(2)
+                    elseif vsSeq and vsSeq ~= lastVerSync then
+                        if lastVerSync == nil then lastVerSync = vsSeq else lastVerSync = vsSeq end
+                    end
                     local rjSeq = tonumber(d.rj)
-                    if rjSeq and rjSeq ~= lastStandRj then if lastStandRj == nil then lastStandRj = rjSeq else lastStandRj = rjSeq teleportSameServer(d.p, d.j) task.wait(2) end end
+                    if rjSeq and rjSeq ~= lastStandRj then
+                        if lastStandRj == nil then lastStandRj = rjSeq
+                        elseif tick() - lastTry > 12 then
+                            lastStandRj = rjSeq
+                            lastTry = tick()
+                            teleportSameServer(d.p, d.j)
+                            task.wait(2)
+                        end
+                    end
                     local pCnt, pMax = #Players:GetPlayers(), tonumber(Players.MaxPlayers) or 0
                     local serverFull = (pMax > 0 and pCnt >= pMax) local cd = fastMode and 0.25 or 20
                     if not serverFull and lastChange > 0 and tick() - lastChange < 60 and d.j ~= game.JobId and tick() - lastTry > cd then lastTry = tick() teleportSameServer(d.p, d.j) end
@@ -1402,7 +1429,7 @@ local function runAlt()
         while alive() do
             local cnt, rg = 0, myRig() or "R15" for _ in pairs(tracks) do cnt = cnt + 1 end local need = 0 for _ in pairs(IDS[rg]) do need = need + 1 end
             local pCnt, pMax = #Players:GetPlayers(), tonumber(Players.MaxPlayers) or 0
-            pcall(req, { Url = STATUS_ENDPOINT, Method = "PUT", Headers = {["Content-Type"] = "application/json"}, Body = HS:JSONEncode({ n = math.floor(tick() * 10), on = on, mode = mode, owner = Players:FindFirstChild(OWNER) ~= nil, job = string.sub(game.JobId, 1, 8), anim = cnt, need = need, rig = rg, en = emoteNote, tools = collectTools(), players = pCnt, maxPlayers = pMax, ping = altPing, v = SCRIPT_VER }) })
+            pcall(req, { Url = STATUS_ENDPOINT, Method = "PUT", Headers = {["Content-Type"] = "application/json"}, Body = HS:JSONEncode({ n = math.floor(tick() * 10), on = on, mode = mode, owner = Players:FindFirstChild(OWNER) ~= nil, job = string.sub(game.JobId, 1, 8), anim = cnt, need = need, rig = rg, en = emoteNote, tools = collectTools(), players = pCnt, maxPlayers = pMax, ping = altPing, v = SCRIPT_VER, vblk = verBlockedTarget }) })
             task.wait(lowLatencyOn and 1.5 or 3)
         end
     end)
