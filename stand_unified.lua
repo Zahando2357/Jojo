@@ -6,7 +6,7 @@ repeat task.wait() until Players.LocalPlayer
 local lp = Players.LocalPlayer
 local OWNER = "Sametreyiz_W0W"
 local ALT = "TheAX660"
-local SCRIPT_VER = "2026.12.27.r40"
+local SCRIPT_VER = "2026.12.27.r41"
 
 local BASE = "https://standout-ac823-default-rtdb.europe-west1.firebasedatabase.app"
 local PATH = "sc_9vK3mQx7LpT2wRz5Nb8Y"
@@ -702,7 +702,7 @@ local function runOwner()
     end
 
     -- ========================================================================
-    -- GHOST-STYLE PILOT (OWNER): KESİN KAMERA + SHIFTLOCK
+    -- GHOST-STYLE PILOT (OWNER): SERT KAMERA KILIDI + SHIFTLOCK
     -- ========================================================================
     local pilotBound = false
     local savedOwnerCam = {}
@@ -712,6 +712,14 @@ local function runOwner()
     local camPitch, camDist = 0.22, 10
     local lastTouchPos = nil
     local ghostFx = {}
+
+    local function getCam()
+        local c = workspace.CurrentCamera
+        if not c then
+            c = workspace:FindFirstChildOfClass("Camera")
+        end
+        return c
+    end
 
     local function clearGhostFx()
         for _, o in ipairs(ghostFx) do pcall(function() o:Destroy() end) end
@@ -804,13 +812,7 @@ local function runOwner()
         end
     end)
 
-    local function pilotRenderStep()
-        if not alive() then return end
-        local cam = workspace.CurrentCamera
-        if not cam or not pilotBound then return end
-        setOwnerAnchored(true)
-        applyShiftLockMouse(true)
-
+    local function forceCamToAlt(cam)
         local altPlr = Players:FindFirstChild(ALT)
         local char = altPlr and altPlr.Character or workspace:FindFirstChild(ALT)
         local root = char and char:FindFirstChild("HumanoidRootPart")
@@ -836,16 +838,13 @@ local function runOwner()
 
         ensureGhostFx(char)
 
-        if pilotShiftLock then
-            cam.CameraType = Enum.CameraType.Scriptable
-            local rot = CFrame.Angles(0, pilotYaw, 0) * CFrame.Angles(-camPitch, 0, 0)
-            local focus = root.Position + Vector3.new(0, 1.8, 0) + (rot.RightVector * 1.75)
-            local camPos = focus - rot.LookVector * camDist
-            cam.CFrame = CFrame.lookAt(camPos, focus)
-        else
-            cam.CameraType = Enum.CameraType.Custom
-            cam.CameraSubject = hum
-        end
+        cam.CameraSubject = hum
+        cam.CameraType = Enum.CameraType.Scriptable
+        local shoulderRight = pilotShiftLock and 1.75 or 0
+        local rot = CFrame.Angles(0, pilotYaw, 0) * CFrame.Angles(-camPitch, 0, 0)
+        local focus = root.Position + Vector3.new(0, 1.8, 0) + (rot.RightVector * shoulderRight)
+        local camPos = focus - rot.LookVector * camDist
+        cam.CFrame = CFrame.lookAt(camPos, focus)
 
         local firstPerson = camDist < 2
         for _, d in ipairs(char:GetDescendants()) do
@@ -857,13 +856,22 @@ local function runOwner()
         end
     end
 
+    local function pilotRenderStep()
+        if not alive() then return end
+        local cam = getCam()
+        if not cam or not pilotBound then return end
+        setOwnerAnchored(true)
+        applyShiftLockMouse(true)
+        forceCamToAlt(cam)
+    end
+
     local wasPiloting, returnUntil = false, 0
     local function updateCameraFocus()
         local now = isPilotActive()
         if wasPiloting and not now and standOn and not freezeOn then returnUntil = tick() + 1.8 end
         wasPiloting = now
         local active = now or (standOn and not freezeOn and tick() < returnUntil)
-        local cam = workspace.CurrentCamera
+        local cam = getCam()
         if active and not pilotBound then
             pilotBound = true
             local myRoot = lp.Character and lp.Character:FindFirstChild("HumanoidRootPart")
@@ -879,8 +887,10 @@ local function runOwner()
                 lp.CameraMode = Enum.CameraMode.Classic
                 lp.CameraMaxZoomDistance = 12
                 lp.CameraMinZoomDistance = 6
+                forceCamToAlt(cam)
             end
-            RS:BindToRenderStep("StandPilotCam", Enum.RenderPriority.Camera.Value + 5, pilotRenderStep)
+            pcall(function() RS:UnbindFromRenderStep("StandPilotCam") end)
+            RS:BindToRenderStep("StandPilotCam", Enum.RenderPriority.Camera.Value + 10, pilotRenderStep)
             task.delay(0.3, function()
                 if isPilotActive() then
                     lp.CameraMinZoomDistance = 0.5
@@ -919,6 +929,10 @@ local function runOwner()
             return
         end
         updateCameraFocus()
+        if pilotBound then
+            local cam = getCam()
+            if cam then forceCamToAlt(cam) end
+        end
         if atkDock.Visible then
             local anchor = lockGroup.Visible and lockGroup or g1
             local lx = anchor.AbsolutePosition.X local ly = anchor.AbsolutePosition.Y + anchor.AbsoluteSize.Y + 8
@@ -1015,7 +1029,7 @@ local function runOwner()
     makeDraggable(sTitle, settingsFrame, function() return false end, function() end, "settingsFrame")
     bindTap(hideLocksBtn, function() hideLocks = not hideLocks refresh() saveState() end)
     bindTap(flingModeBtn, function() flingMethod = (flingMethod == "iy") and "old" or "iy" sent = nil refresh() saveState() end)
-    bindTap(flingProfileBtn, function() flingProfile = (flingProfile == "spin_ram") and "impulse" or "spin_ram" sent = nil refresh() saveState() end)
+    bindTap(flingProfileBtn, function() flingProfile = (flingProfile == "impulse") and "spin_ram" or "impulse" sent = nil refresh() saveState() end)
     bindTap(spinModeBtn, function() spinIdx = (spinIdx % #SPIN_MODES) + 1 sent = nil refresh() saveState() end)
     bindTap(carryMethodBtn, function() carryMethod = (carryMethod == "normal") and "sync" or "normal" sent = nil refresh() saveState() end)
     bindTap(leadDefaultBtn, function() leadMs = 120 sent = nil refreshSettings() saveState() end)
