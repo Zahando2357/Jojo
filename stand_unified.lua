@@ -6,7 +6,7 @@ repeat task.wait() until Players.LocalPlayer
 local lp = Players.LocalPlayer
 local OWNER = "Sametreyiz_W0W"
 local ALT = "TheAX660"
-local SCRIPT_VER = "2026.12.27.r39"
+local SCRIPT_VER = "2026.12.27.r40"
 
 local BASE = "https://standout-ac823-default-rtdb.europe-west1.firebasedatabase.app"
 local PATH = "sc_9vK3mQx7LpT2wRz5Nb8Y"
@@ -238,11 +238,36 @@ local function runOwner()
         end
     end)
 
-    local function samplePilotFrame()
+    local function readMoveVector()
         local ctrl = getControls()
-        local v = ctrl and ctrl:GetMoveVector() or Vector3.zero
+        local v = Vector3.zero
+        if ctrl then
+            pcall(function() v = ctrl:GetMoveVector() end)
+        end
+        if v.Magnitude < 0.05 then
+            local hum = lp.Character and lp.Character:FindFirstChildOfClass("Humanoid")
+            if hum and hum.MoveDirection.Magnitude > 0.05 then
+                local cam = workspace.CurrentCamera
+                local rel = cam and cam.CFrame:VectorToObjectSpace(hum.MoveDirection) or hum.MoveDirection
+                v = Vector3.new(rel.X, 0, rel.Z)
+            end
+        end
+        if v.Magnitude < 0.05 then
+            local x, z = 0, 0
+            if UIS:IsKeyDown(Enum.KeyCode.A) or UIS:IsKeyDown(Enum.KeyCode.Left) then x = x - 1 end
+            if UIS:IsKeyDown(Enum.KeyCode.D) or UIS:IsKeyDown(Enum.KeyCode.Right) then x = x + 1 end
+            if UIS:IsKeyDown(Enum.KeyCode.W) or UIS:IsKeyDown(Enum.KeyCode.Up) then z = z - 1 end
+            if UIS:IsKeyDown(Enum.KeyCode.S) or UIS:IsKeyDown(Enum.KeyCode.Down) then z = z + 1 end
+            v = Vector3.new(x, 0, z)
+        end
+        if v.Magnitude > 1 then v = v.Unit end
+        return v
+    end
+
+    local function samplePilotFrame()
+        local v = readMoveVector()
         local worldMove = Vector3.zero
-        if v.Magnitude > 0.03 then
+        if v.Magnitude > 0.04 then
             worldMove = CFrame.Angles(0, pilotYaw, 0):VectorToWorldSpace(Vector3.new(v.X, 0, v.Z))
             if worldMove.Magnitude > 1 then worldMove = worldMove.Unit end
         end
@@ -295,7 +320,7 @@ local function runOwner()
                 .. "#" .. (pc and (pc.mx .. "," .. pc.mz .. "," .. pc.jp .. "," .. tostring(pc.sl) .. "," .. tostring(math.floor(pilotYaw * 100))) or "0")
                 .. "#" .. pv.vx .. "," .. pv.vy .. "," .. pv.vz .. "," .. pv.effPing .. "," .. tostring(lowLatencyOn) .. "," .. tostring(leadMs) .. "," .. tostring(earlyLeadOn) .. "," .. tostring(earlyLeadStuds)
                 .. "#" .. jumpId .. "#" .. tostring(resetPulse) .. "#" .. eqTool .. "#" .. tostring(atkOn) .. "#" .. tostring(atkPulse)
-            local pilotDue = pFlag and (tick() - lastPilotSend >= 0.02)
+            local pilotDue = pFlag and (tick() - lastPilotSend >= 0.025)
             if key ~= sent or pilotDue then
                 local t0 = tick()
                 local ok, r = pcall(req, {
@@ -312,7 +337,7 @@ local function runOwner()
                 if ok and r and r.StatusCode == 200 then sent = key lastPilotSend = tick() failed = false S.ping = math.floor((tick() - t0) * 1000) S.lastSend = tick()
                 else failed = true task.wait(0.5) end
             end
-            task.wait(lowLatencyOn and (pFlag and 0.02 or 0.03) or (pFlag and 0.035 or 0.06))
+            task.wait(lowLatencyOn and (pFlag and 0.025 or 0.035) or (pFlag and 0.04 or 0.06))
         end
     end)
 
@@ -403,8 +428,8 @@ local function runOwner()
     btns.freeze = freezeBtn
     grp[#grp + 1] = freezeBtn
 
-    local shiftLockBtn = mk(gui, "SL", UDim2.new(0, 46, 0, 42), deserializeUDim2(savedPos.btn_shiftlock) or UDim2.new(1, -184, 0.55, 0))
-    shiftLockBtn.Visible, shiftLockBtn.ZIndex = false, 32
+    local shiftLockBtn = mk(gui, "SL:ON", UDim2.new(0, 68, 0, 36), deserializeUDim2(savedPos.btn_shiftlock) or UDim2.new(1, -210, 0.55, 3))
+    shiftLockBtn.Visible, shiftLockBtn.ZIndex = false, 34
 
     local lockGroup = mk(gui, "🔓", UDim2.new(0, 48, 0, 42), deserializeUDim2(savedPos.lockGroup) or UDim2.new(1, -188, 0.25, 0)) lockGroup.Visible, lockGroup.ZIndex = false, 30
 
@@ -811,12 +836,10 @@ local function runOwner()
 
         ensureGhostFx(char)
 
-        -- ShiftLock aktifse Scriptable kamera ile omuz/sırt takibi (Roblox'un geri çekmesini engeller)
         if pilotShiftLock then
             cam.CameraType = Enum.CameraType.Scriptable
-            local shoulderRight = pilotShiftLock and 1.75 or 0
             local rot = CFrame.Angles(0, pilotYaw, 0) * CFrame.Angles(-camPitch, 0, 0)
-            local focus = root.Position + Vector3.new(0, 1.8, 0) + (rot.RightVector * shoulderRight)
+            local focus = root.Position + Vector3.new(0, 1.8, 0) + (rot.RightVector * 1.75)
             local camPos = focus - rot.LookVector * camDist
             cam.CFrame = CFrame.lookAt(camPos, focus)
         else
@@ -1008,7 +1031,7 @@ local function runOwner()
         settingsFrame.Position = UDim2.new(0.5, -170, 0.18, 0)
         for _, d in ipairs(defs) do if btns[d[1]] then btns[d[1]].Position = UDim2.new(1, -134, d[3], 0) end end
         freezeBtn.Position = UDim2.new(1, -134, 0.68, 0)
-        shiftLockBtn.Position = UDim2.new(1, -184, 0.55, 0)
+        shiftLockBtn.Position = UDim2.new(1, -210, 0.55, 3)
         local idx = 0
         for k, b in pairs(floatBtns) do b.Position = UDim2.new(0, 16, 0.35 + (idx * 0.07), 0) idx = idx + 1 end
         refresh()
@@ -1343,21 +1366,36 @@ local function runAlt()
         local root = pilotChar and pilotChar:FindFirstChild("HumanoidRootPart")
         if not (hum and root) then return end
 
+        hum.PlatformStand = false
+        if hum.WalkSpeed < 16 then hum.WalkSpeed = 16 end
+
         if pilotPhase == "cik" then
             hum:Move(pilotExitDir, false)
-            if tick() - pilotSince > 0.35 then pilotPhase = "acik" end
+            if tick() - pilotSince > 0.25 then pilotPhase = "acik" end
         elseif pilotPhase == "don" then
             local body = ownerBody()
             local diff = body and (body.Position - root.Position) * Vector3.new(1, 0, 1)
             hum:Move((diff and diff.Magnitude > 1.5) and diff.Unit or Vector3.zero, false)
-        elseif pilotPhase == "acik" and type(pilotCtrl) == "table" then
-            hum:Move(Vector3.new(tonumber(pilotCtrl.mx) or 0, 0, tonumber(pilotCtrl.mz) or 0), false)
-            if pilotCtrl.sl and tonumber(pilotCtrl.yaw) then
+        elseif pilotPhase == "acik" then
+            local mx, mz = 0, 0
+            if type(pilotCtrl) == "table" then
+                mx = tonumber(pilotCtrl.mx) or 0
+                mz = tonumber(pilotCtrl.mz) or 0
+            end
+            local moveVec = Vector3.new(mx, 0, mz)
+            hum:Move(moveVec, false)
+            if moveVec.Magnitude > 0.05 then
+                local v = root.AssemblyLinearVelocity
+                if Vector2.new(v.X, v.Z).Magnitude < 4 then
+                    root.AssemblyLinearVelocity = Vector3.new(moveVec.X * hum.WalkSpeed, v.Y, moveVec.Z * hum.WalkSpeed)
+                end
+            end
+            if type(pilotCtrl) == "table" and pilotCtrl.sl and tonumber(pilotCtrl.yaw) then
                 local yaw = tonumber(pilotCtrl.yaw)
                 local dir = Vector3.new(-math.sin(yaw), 0, -math.cos(yaw))
                 root.CFrame = CFrame.lookAt(root.Position, root.Position + dir)
             end
-            local jp = tonumber(pilotCtrl.jp) or 0
+            local jp = type(pilotCtrl) == "table" and (tonumber(pilotCtrl.jp) or 0) or 0
             if lastPilotJumpPulse == nil then
                 lastPilotJumpPulse = jp
             elseif jp ~= lastPilotJumpPulse then
@@ -1399,17 +1437,19 @@ local function runAlt()
         end
 
         if pilotPhase and pilotChar ~= mc then endPilot() end
-        local wantPilot = piloting and type(pilotCtrl) == "table" and pilotCtrl.on and hum ~= nil
+        local wantPilot = piloting and hum ~= nil
         local body = ownerBody()
-        if wantPilot and body and (pilotPhase == nil or pilotPhase == "don") then
+        if wantPilot and (pilotPhase == nil or pilotPhase == "don") then
             if not pilotPhase then beginPilot(mc) end
             if hum.SeatPart then hum.Sit = false hum.Jump = true end
             stopFling()
-            local flat = Vector3.new(body.CFrame.LookVector.X, 0, body.CFrame.LookVector.Z)
+            local flat = body and Vector3.new(body.CFrame.LookVector.X, 0, body.CFrame.LookVector.Z) or Vector3.new(0, 0, -1)
             pilotExitDir = flat.Magnitude < 0.01 and Vector3.new(0, 0, -1) or flat.Unit
             m.Anchored = false
             m.AssemblyLinearVelocity = Vector3.zero
-            m.CFrame = CFrame.lookAt(body.Position, body.Position + pilotExitDir)
+            if body and (m.Position - body.Position).Magnitude > 12 then
+                m.CFrame = CFrame.lookAt(body.Position + pilotExitDir * 3, body.Position + pilotExitDir * 4)
+            end
             pilotPhase, pilotSince = "cik", tick()
         elseif not wantPilot and (pilotPhase == "cik" or pilotPhase == "acik") then
             pilotPhase, pilotSince = "don", tick()
@@ -1527,7 +1567,7 @@ local function runAlt()
             if tonumber(pv.fd) then frontDistance = math.clamp(tonumber(pv.fd), 1, 30) end
         end
         if piloting and type(pc) == "table" and pc.on then pilotCtrl = pc
-        else pilotCtrl, lastPilotJumpPulse = nil, nil end
+        elseif not piloting then pilotCtrl, lastPilotJumpPulse = nil, nil end
     end
     local function applyAttack(eq, ak, ap) equippedName = (type(eq) == "string") and eq or "" attackActive = (ak == true) and on and not freezeOn if on then equipToolByName(equippedName) end local pNum = tonumber(ap) if attackActive and pNum and pNum ~= lastAtkPulse then lastAtkPulse = pNum triggerToolAttack() end end
     local lastJump = nil
