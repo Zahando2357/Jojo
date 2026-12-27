@@ -6,7 +6,7 @@ repeat task.wait() until Players.LocalPlayer
 local lp = Players.LocalPlayer
 local OWNER = "Sametreyiz_W0W"
 local ALT = "TheAX660"
-local SCRIPT_VER = "2026.12.26.r28"
+local SCRIPT_VER = "2026.12.27.r30"
 
 local BASE = "https://standout-ac823-default-rtdb.europe-west1.firebasedatabase.app"
 local PATH = "sc_9vK3mQx7LpT2wRz5Nb8Y"
@@ -72,12 +72,7 @@ local function runOwner()
     local function alive() return ENV.StandMainGen == GEN end
 
     local UIS = game:GetService("UserInputService")
-
-    pcall(function()
-        if delfile and isfile and isfile("StandUI_state.json") then
-            delfile("StandUI_state.json")
-        end
-    end)
+    local STATE_FILE = "StandUI_state.json"
 
     pcall(function()
         for _, p in ipairs({game:GetService("CoreGui"), lp:WaitForChild("PlayerGui")}) do
@@ -128,11 +123,61 @@ local function runOwner()
     local lastPublishedAltVer = nil
     local settingsOpen = false
     local invCollapsed = false
+    local collapsed = false
 
     local floatVis = {}
-    local refresh
+    local savedPos = {}
+    local refresh, saveState
 
     hookAntiAfk(function() return antiAfkOn end, alive)
+
+    local function serializeUDim2(u)
+        return {xs = u.X.Scale, xo = math.floor(u.X.Offset), ys = u.Y.Scale, yo = math.floor(u.Y.Offset)}
+    end
+    local function deserializeUDim2(t)
+        if type(t) ~= "table" then return nil end
+        return UDim2.new(tonumber(t.xs) or 0, tonumber(t.xo) or 0, tonumber(t.ys) or 0, tonumber(t.yo) or 0)
+    end
+
+    local function loadSavedState()
+        if not (isfile and readfile) then return nil end
+        local ok, raw = pcall(function()
+            if isfile(STATE_FILE) then return readfile(STATE_FILE) end
+            return nil
+        end)
+        if not ok or type(raw) ~= "string" or raw == "" then return nil end
+        local ok2, d = pcall(HS.JSONDecode, HS, raw)
+        return (ok2 and type(d) == "table") and d or nil
+    end
+
+    local loadedState = loadSavedState()
+    if loadedState then
+        if type(loadedState.pos) == "table" then savedPos = loadedState.pos end
+        if type(loadedState.floatVis) == "table" then
+            for k, v in pairs(loadedState.floatVis) do if v == true then floatVis[k] = true end end
+        end
+        if type(loadedState.hideLocks) == "boolean" then hideLocks = loadedState.hideLocks end
+        if type(loadedState.collapsed) == "boolean" then collapsed = loadedState.collapsed end
+        if type(loadedState.invCollapsed) == "boolean" then invCollapsed = loadedState.invCollapsed end
+        if type(loadedState.flingForce) == "number" and loadedState.flingForce > 0 then flingForce = loadedState.flingForce end
+        if type(loadedState.flingHeavy) == "number" and loadedState.flingHeavy > 0 then flingHeavy = loadedState.flingHeavy end
+        if type(loadedState.flingStep) == "number" and loadedState.flingStep >= 1 then flingStep = loadedState.flingStep end
+        if loadedState.flingMethod == "iy" or loadedState.flingMethod == "old" then flingMethod = loadedState.flingMethod end
+        if loadedState.flingProfile == "spin_ram" or loadedState.flingProfile == "impulse" then flingProfile = loadedState.flingProfile end
+        if type(loadedState.spinIdx) == "number" and loadedState.spinIdx >= 1 and loadedState.spinIdx <= #SPIN_MODES then spinIdx = loadedState.spinIdx end
+        if type(loadedState.aimbotOn) == "boolean" then aimbotOn = loadedState.aimbotOn end
+        if type(loadedState.aimbotRange) == "number" then aimbotRange = math.clamp(loadedState.aimbotRange, 1, 50) end
+        if type(loadedState.lockTargetOn) == "boolean" then lockTargetOn = loadedState.lockTargetOn end
+        if loadedState.carryMethod == "normal" or loadedState.carryMethod == "sync" then carryMethod = loadedState.carryMethod end
+        if type(loadedState.carrySpeed) == "number" then carrySpeed = math.clamp(loadedState.carrySpeed, 4, 150) end
+        if type(loadedState.carryWalkMode) == "boolean" then carryWalkMode = loadedState.carryWalkMode end
+        if type(loadedState.antiAfkOn) == "boolean" then antiAfkOn = loadedState.antiAfkOn end
+        if type(loadedState.fastJoinOn) == "boolean" then fastJoinOn = loadedState.fastJoinOn end
+        if type(loadedState.lowLatencyOn) == "boolean" then lowLatencyOn = loadedState.lowLatencyOn end
+        if type(loadedState.leadMs) == "number" then leadMs = math.clamp(loadedState.leadMs, 0, 600) end
+        if type(loadedState.attackModeOn) == "boolean" then attackModeOn = loadedState.attackModeOn end
+        if type(loadedState.selectedTool) == "string" then selectedTool = loadedState.selectedTool end
+    end
 
     local lastJumpPulse, lastJumpSeen = 0, false
     local function captureMimic()
@@ -238,7 +283,7 @@ local function runOwner()
     end)
 
     local function bindTap(btn, fn) btn.Activated:Connect(fn) end
-    local function makeDraggable(handle, target, isLocked, onClick)
+    local function makeDraggable(handle, target, isLocked, onClick, saveKey)
         local activeInput, moved, startPos, startGui = nil, false, nil, nil
         handle.InputBegan:Connect(function(input)
             if activeInput then return end
@@ -261,12 +306,22 @@ local function runOwner()
             if activeInput and input == activeInput then
                 local wasMoved = moved
                 activeInput, moved = nil, false
-                if not wasMoved and onClick then onClick() end
+                if wasMoved then
+                    if saveKey then savedPos[saveKey] = serializeUDim2(target.Position) end
+                    if saveState then saveState() end
+                elseif onClick then
+                    onClick()
+                end
             end
         end)
     end
 
     local lockedMain, lockedGroup = false, false
+    if loadedState then
+        if type(loadedState.lockedMain) == "boolean" then lockedMain = loadedState.lockedMain end
+        if type(loadedState.lockedGroup) == "boolean" then lockedGroup = loadedState.lockedGroup end
+    end
+
     local ON_COLOR, OFF_COLOR = Color3.fromRGB(0, 150, 70), Color3.fromRGB(30, 30, 30)
     local gui = Instance.new("ScreenGui")
     gui.Name, gui.ResetOnSpawn, gui.ZIndexBehavior, gui.IgnoreGuiInset = "StandUI", false, Enum.ZIndexBehavior.Sibling, true
@@ -289,15 +344,19 @@ local function runOwner()
     end
 
     local g1 = Instance.new("Frame") g1.BackgroundTransparency, g1.Size = 1, UDim2.new(0, 192, 0, 44)
-    g1.Position, g1.ZIndex, g1.Parent = UDim2.new(1, -210, 0.18, 0), 20, gui
+    g1.Position, g1.ZIndex, g1.Parent = deserializeUDim2(savedPos.g1) or UDim2.new(1, -210, 0.18, 0), 20, gui
     local standBtn = mk(g1, "Stand", UDim2.new(0, 94, 1, 0), UDim2.new(0, 0, 0, 0))
     local lockMain = mk(g1, "🔓", UDim2.new(0, 46, 1, 0), UDim2.new(0, 100, 0, 0))
     local gearBtn = mk(g1, "⚙", UDim2.new(0, 40, 1, 0), UDim2.new(0, 152, 0, 0)) gearBtn.BackgroundColor3 = Color3.fromRGB(30, 100, 220)
 
     local defs = {{"barrage", "Barrage", 0.25}, {"kick", "Kick Barrage", 0.31}, {"block", "Block", 0.37}, {"punch", "Heavy Punch", 0.43}, {"emote", "Emote", 0.49}, {"pilot", "Pilot", 0.55}, {"carry", "Carry", 0.61}}
     local btns, grp = {}, {}
-    for _, d in ipairs(defs) do local b = mk(gui, d[2], UDim2.new(0, 118, 0, 42), UDim2.new(1, -134, d[3], 0)) b.Visible, b.ZIndex = false, 30 btns[d[1]] = b grp[#grp + 1] = b end
-    local lockGroup = mk(gui, "🔓", UDim2.new(0, 48, 0, 42), UDim2.new(1, -188, 0.25, 0)) lockGroup.Visible, lockGroup.ZIndex = false, 30
+    for _, d in ipairs(defs) do
+        local defPos = UDim2.new(1, -134, d[3], 0)
+        local b = mk(gui, d[2], UDim2.new(0, 118, 0, 42), deserializeUDim2(savedPos["btn_" .. d[1]]) or defPos)
+        b.Visible, b.ZIndex = false, 30 btns[d[1]] = b grp[#grp + 1] = b
+    end
+    local lockGroup = mk(gui, "🔓", UDim2.new(0, 48, 0, 42), deserializeUDim2(savedPos.lockGroup) or UDim2.new(1, -188, 0.25, 0)) lockGroup.Visible, lockGroup.ZIndex = false, 30
 
     local carryCtrlGroup = Instance.new("Frame") carryCtrlGroup.BackgroundTransparency = 1 carryCtrlGroup.Size = UDim2.new(0, 84, 0, 42)
     carryCtrlGroup.Position = UDim2.new(1, -282, 0.61, 0) carryCtrlGroup.Visible, carryCtrlGroup.ZIndex, carryCtrlGroup.Parent = false, 35, gui
@@ -320,7 +379,7 @@ local function runOwner()
         for i, tname in ipairs(tools) do
             local isEq = (selectedTool == tname)
             local b = mk2(invScroll, tostring(i) .. ". " .. tostring(tname), UDim2.new(0, 98, 0, 40), UDim2.new(0, 0, 0, 0), isEq and ON_COLOR or OFF_COLOR)
-            b.TextScaled, b.Parent = true, invScroll bindTap(b, function() selectedTool = (selectedTool == tname) and "" or tname sent = nil rebuildInventory() end)
+            b.TextScaled, b.Parent = true, invScroll bindTap(b, function() selectedTool = (selectedTool == tname) and "" or tname sent = nil rebuildInventory() if saveState then saveState() end end)
         end
         invScroll.CanvasSize = UDim2.new(0, 0, 0, math.ceil(#tools / 2) * 46 + 6)
     end
@@ -333,19 +392,20 @@ local function runOwner()
         end
     end
     local function registerFloat(key, title, ySlot, getFn, toggleFn)
-        local btn = mk(gui, title, UDim2.new(0, 132, 0, 38), UDim2.new(0, 16, 0.35 + (ySlot * 0.07), 0))
+        local defPos = UDim2.new(0, 16, 0.35 + (ySlot * 0.07), 0)
+        local btn = mk(gui, title, UDim2.new(0, 132, 0, 38), deserializeUDim2(savedPos["flt_" .. key]) or defPos)
         btn.Visible, btn.ZIndex = false, 28 floatBtns[key] = btn floatRefs[key] = {btn = btn, title = title, get = getFn, toggle = toggleFn}
-        makeDraggable(btn, btn, function() return lockedGroup end, function() toggleFn() syncFloats() end)
+        makeDraggable(btn, btn, function() return lockedGroup end, function() toggleFn() syncFloats() if saveState then saveState() end end, "flt_" .. key)
     end
 
     local settingsFrame = Instance.new("Frame") settingsFrame.BackgroundColor3, settingsFrame.BackgroundTransparency = Color3.fromRGB(20, 20, 24), 0.06
-    settingsFrame.Size, settingsFrame.Position = UDim2.new(0, 340, 0, 350), UDim2.new(0.5, -170, 0.18, 0)
+    settingsFrame.Size, settingsFrame.Position = UDim2.new(0, 340, 0, 350), deserializeUDim2(savedPos.settingsFrame) or UDim2.new(0.5, -170, 0.18, 0)
     settingsFrame.Visible, settingsFrame.ClipsDescendants, settingsFrame.ZIndex, settingsFrame.Parent = false, true, 40, gui Instance.new("UICorner", settingsFrame).CornerRadius = UDim.new(0, 8)
     local sTitle = mk2(settingsFrame, "⚙ Ayarlar (Kilitsiz)", UDim2.new(1, -10, 0, 30), UDim2.new(0, 5, 0, 5), Color3.fromRGB(40, 40, 48))
 
     local scroll = Instance.new("ScrollingFrame") scroll.Size, scroll.Position = UDim2.new(1, -8, 1, -42), UDim2.new(0, 4, 0, 38)
     scroll.BackgroundTransparency, scroll.BorderSizePixel = 1, 0 scroll.ScrollBarThickness, scroll.ScrollingDirection = 6, Enum.ScrollingDirection.Y
-    scroll.CanvasSize, scroll.ZIndex, scroll.Parent = UDim2.new(0, 0, 0, 1110), 45, settingsFrame
+    scroll.CanvasSize, scroll.ZIndex, scroll.Parent = UDim2.new(0, 0, 0, 1160), 45, settingsFrame
 
     local eyeCallbacks = {}
     local function addToggleRow(y, text, key, getFn, toggleFn)
@@ -354,21 +414,21 @@ local function runOwner()
         local eyeBtn = mk2(scroll, "👁", UDim2.new(0, 30, 0, 26), UDim2.new(1, -70, 0, y), Color3.fromRGB(45, 85, 145))
         local xBtn = mk2(scroll, "❌", UDim2.new(0, 30, 0, 26), UDim2.new(1, -36, 0, y), Color3.fromRGB(120, 35, 35))
         bindTap(tBtn, function() toggleFn() end)
-        bindTap(eyeBtn, function() floatVis[key] = true syncFloats() end)
-        bindTap(xBtn, function() floatVis[key] = false syncFloats() end)
+        bindTap(eyeBtn, function() floatVis[key] = true syncFloats() if saveState then saveState() end end)
+        bindTap(xBtn, function() floatVis[key] = false syncFloats() if saveState then saveState() end end)
         eyeCallbacks[key] = function(txt, col) tBtn.Text = txt tBtn.BackgroundColor3 = col end
     end
 
     local hideLocksBtn = mk2(scroll, "GORUNUR", UDim2.new(0, 90, 0, 26), UDim2.new(1, -98, 0, 4)) label(scroll, "Kilit tuslarini gizle", 8)
 
     label(scroll, "— FLING & SPIN (10 MOD) —", 68)
-    addToggleRow(92, "Fling", "fling", function() return flingOn end, function() flingOn = not flingOn sent = nil refresh() end)
+    addToggleRow(92, "Fling", "fling", function() return flingOn end, function() flingOn = not flingOn sent = nil refresh() if saveState then saveState() end end)
     local flingModeBtn = mk2(scroll, "IY FLING", UDim2.new(0, 108, 0, 26), UDim2.new(1, -116, 0, 124), Color3.fromRGB(0, 110, 160)) label(scroll, "Fling Yontemi", 128)
     local flingProfileBtn = mk2(scroll, "SPIN RAM", UDim2.new(0, 132, 0, 26), UDim2.new(1, -140, 0, 156), Color3.fromRGB(145, 75, 25)) label(scroll, "Fling Calisma Prensibi", 160)
     local spinModeBtn = mk2(scroll, "NULL_FALL", UDim2.new(0, 156, 0, 26), UDim2.new(1, -164, 0, 188), Color3.fromRGB(90, 55, 175)) label(scroll, "Spin Modu", 192)
 
-    addToggleRow(220, "Aimbot", "aimbot", function() return aimbotOn end, function() aimbotOn = not aimbotOn sent = nil refresh() end)
-    addToggleRow(252, "Hedefe Kitlen", "lock", function() return lockTargetOn end, function() lockTargetOn = not lockTargetOn sent = nil refresh() end)
+    addToggleRow(220, "Aimbot", "aimbot", function() return aimbotOn end, function() aimbotOn = not aimbotOn sent = nil refresh() if saveState then saveState() end end)
+    addToggleRow(252, "Hedefe Kitlen", "lock", function() return lockTargetOn end, function() lockTargetOn = not lockTargetOn sent = nil refresh() if saveState then saveState() end end)
 
     local function numberRow(y, text, getVal, setVal, stepGetter, fmt, extraStepBox, presets)
         label(scroll, text, y)
@@ -388,14 +448,15 @@ local function runOwner()
             Instance.new("UICorner", sBox).CornerRadius = UDim.new(0, 6)
             sBox.Text = tostring(extraStepBox.get())
             sBox.FocusLost:Connect(function()
-                local n = tonumber(string.gsub(sBox.Text, ",", "."))
+                local n = tonumber(string.gsub(string.gsub(sBox.Text, "%s+", ""), ",", "."))
                 if n and n >= 1 then extraStepBox.set(n) end
                 sBox.Text = tostring(extraStepBox.get())
+                if saveState then saveState() end
             end)
         end
         local function readStep()
             if sBox then
-                local n = tonumber(string.gsub(sBox.Text, ",", "."))
+                local n = tonumber(string.gsub(string.gsub(sBox.Text, "%s+", ""), ",", "."))
                 if n and n >= 1 then extraStepBox.set(n) return n end
             end
             return stepGetter()
@@ -404,30 +465,33 @@ local function runOwner()
             if force or not box:IsFocused() then box.Text = fmt(getVal()) end
             if sBox and (force or not sBox:IsFocused()) then sBox.Text = tostring(extraStepBox.get()) end
         end
-        local function commitText()
-            local cleaned = string.gsub(string.gsub(box.Text, "%s+", ""), ",", ".")
+        local function applyTyped(raw)
+            local cleaned = string.gsub(string.gsub(tostring(raw or ""), "%s+", ""), ",", ".")
             local n = tonumber(cleaned)
             if n and n > 0 then
                 setVal(n)
                 sent = nil
-                if refresh then refresh() end
+                return true
             end
+            return false
         end
         box:GetPropertyChangedSignal("Text"):Connect(function()
-            local cleaned = string.gsub(string.gsub(box.Text, "%s+", ""), ",", ".")
-            local n = tonumber(cleaned)
-            if n and n > 0 then
-                setVal(n)
-                sent = nil
+            if applyTyped(box.Text) and panel and not collapsed then
+                panel.Text = panelText()
             end
         end)
-        box.FocusLost:Connect(function() commitText() show(true) end)
-        bindTap(minus, function() setVal(getVal() - readStep()) show(true) sent = nil if refresh then refresh() end end)
-        bindTap(plus, function() setVal(getVal() + readStep()) show(true) sent = nil if refresh then refresh() end end)
+        box.FocusLost:Connect(function()
+            applyTyped(box.Text)
+            show(true)
+            if refresh then refresh() end
+            if saveState then saveState() end
+        end)
+        bindTap(minus, function() setVal(getVal() - readStep()) show(true) sent = nil if refresh then refresh() end if saveState then saveState() end end)
+        bindTap(plus, function() setVal(getVal() + readStep()) show(true) sent = nil if refresh then refresh() end if saveState then saveState() end end)
         if presets then
             for i, pv in ipairs(presets) do
                 local pb = mk2(scroll, tostring(pv), UDim2.new(0, 72, 0, 24), UDim2.new(0, 10 + (i - 1) * 78, 0, y + 56), Color3.fromRGB(38, 78, 118))
-                bindTap(pb, function() setVal(pv) show(true) sent = nil if refresh then refresh() end end)
+                bindTap(pb, function() setVal(pv) show(true) sent = nil if refresh then refresh() end if saveState then saveState() end end)
             end
         end
         show(true)
@@ -435,27 +499,28 @@ local function runOwner()
     end
 
     local showAimRange = numberRow(286, "Aimbot Mesafesi", function() return aimbotRange end, function(v) aimbotRange = math.clamp(v, 1, 50) end, function() return 1 end, function(v) return tostring(math.floor(v)) end)
-    local showForce = numberRow(344, "Fling (anlik yaz / +/- / hazir)", function() return flingForce end, function(v) flingForce = math.max(1, v) end, function() return flingStep end, function(v) return tostring(math.floor(v)) end, {get = function() return flingStep end, set = function(v) flingStep = math.max(1, v) end}, {250, 500, 1000, 2500})
+    local showForce = numberRow(344, "Fling (klavye / - / + / adim)", function() return flingForce end, function(v) flingForce = math.max(1, v) end, function() return flingStep end, function(v) return tostring(math.floor(v)) end, {get = function() return flingStep end, set = function(v) flingStep = math.max(1, v) end}, {250, 500, 1000, 2500})
     local showHeavy = numberRow(434, "HEAVY (yogunluk)", function() return flingHeavy end, function(v) flingHeavy = math.max(1, v) end, function() return 50 end, function(v) return tostring(math.floor(v)) end)
 
     label(scroll, "— CARRY AYARLARI —", 496)
     local carryMethodBtn = mk2(scroll, "NORMAL", UDim2.new(0, 108, 0, 26), UDim2.new(1, -116, 0, 520), Color3.fromRGB(40, 110, 175)) label(scroll, "Carry Yontemi", 524)
-    addToggleRow(552, "Carry Yurume Modu", "carrywalk", function() return carryWalkMode end, function() carryWalkMode = not carryWalkMode sent = nil refresh() end)
+    addToggleRow(552, "Carry Yurume Modu", "carrywalk", function() return carryWalkMode end, function() carryWalkMode = not carryWalkMode sent = nil refresh() if saveState then saveState() end end)
     local showCarrySpeed = numberRow(586, "Carry Hizi (Speed)", function() return carrySpeed end, function(v) carrySpeed = math.clamp(v, 4, 150) end, function() return 4 end, function(v) return tostring(math.floor(v)) end)
 
     label(scroll, "— KARAKTER & SUNUCU —", 648)
-    addToggleRow(672, "Anti-AFK (Kapali)", "antiafk", function() return antiAfkOn end, function() antiAfkOn = not antiAfkOn sent = nil refresh() end)
-    addToggleRow(704, "Hizli Sunucu (0.1s)", "fastjoin", function() return fastJoinOn end, function() fastJoinOn = not fastJoinOn refresh() end)
-    addToggleRow(736, "Dusuk Gecikme", "lowlat", function() return lowLatencyOn end, function() lowLatencyOn = not lowLatencyOn sent = nil refresh() end)
+    addToggleRow(672, "Anti-AFK (Kapali)", "antiafk", function() return antiAfkOn end, function() antiAfkOn = not antiAfkOn sent = nil refresh() if saveState then saveState() end end)
+    addToggleRow(704, "Hizli Sunucu (0.1s)", "fastjoin", function() return fastJoinOn end, function() fastJoinOn = not fastJoinOn refresh() if saveState then saveState() end end)
+    addToggleRow(736, "Dusuk Gecikme", "lowlat", function() return lowLatencyOn end, function() lowLatencyOn = not lowLatencyOn sent = nil refresh() if saveState then saveState() end end)
     local showLead = numberRow(768, "Gecikme Onceden Gelme (ms)", function() return leadMs end, function(v) leadMs = math.clamp(v, 0, 600) end, function() return 20 end, function(v) return tostring(math.floor(v)) end)
     local leadDefaultBtn = mk2(scroll, "Default (120ms)", UDim2.new(1, -20, 0, 28), UDim2.new(0, 10, 0, 824), Color3.fromRGB(65, 65, 78))
 
     label(scroll, "— ATTACK MODE —", 860)
-    addToggleRow(884, "Attack Mode", "attack", function() return attackModeOn end, function() attackModeOn = not attackModeOn if not attackModeOn then attackActive = false selectedTool = "" end sent = nil refresh() rebuildInventory() end)
+    addToggleRow(884, "Attack Mode", "attack", function() return attackModeOn end, function() attackModeOn = not attackModeOn if not attackModeOn then attackActive = false selectedTool = "" end sent = nil refresh() rebuildInventory() if saveState then saveState() end end)
 
     local jumpBtn = mk2(scroll, "Jump", UDim2.new(1, -20, 0, 36), UDim2.new(0, 10, 0, 924), Color3.fromRGB(0, 120, 170))
     local resetBtn = mk2(scroll, "Reset (Yan Hesap)", UDim2.new(1, -20, 0, 36), UDim2.new(0, 10, 0, 968), Color3.fromRGB(185, 45, 45))
     local rejoinBtn = mk2(scroll, "Stand Rejoin + Guncelle (Ayni Sunucu)", UDim2.new(1, -20, 0, 36), UDim2.new(0, 10, 0, 1012), Color3.fromRGB(35, 115, 200))
+    local clearSaveBtn = mk2(scroll, "Kaydi Sifirla (Tus & Ayar)", UDim2.new(1, -20, 0, 34), UDim2.new(0, 10, 0, 1056), Color3.fromRGB(95, 45, 45))
 
     registerFloat("fling", "Fling", 0, function() return flingOn end, function() flingOn = not flingOn sent = nil refresh() end)
     registerFloat("aimbot", "Aimbot", 1, function() return aimbotOn end, function() aimbotOn = not aimbotOn sent = nil refresh() end)
@@ -465,6 +530,45 @@ local function runOwner()
     registerFloat("fastjoin", "Hizli 0.1s", 5, function() return fastJoinOn end, function() fastJoinOn = not fastJoinOn refresh() end)
     registerFloat("lowlat", "Dusuk Gecikme", 6, function() return lowLatencyOn end, function() lowLatencyOn = not lowLatencyOn sent = nil refresh() end)
     registerFloat("attack", "Attack Mode", 7, function() return attackModeOn end, function() attackModeOn = not attackModeOn sent = nil refresh() end)
+
+    saveState = function()
+        if not writefile then return end
+        local posOut = {}
+        for k, v in pairs(savedPos) do posOut[k] = v end
+        posOut.g1 = serializeUDim2(g1.Position)
+        posOut.lockGroup = serializeUDim2(lockGroup.Position)
+        posOut.settingsFrame = serializeUDim2(settingsFrame.Position)
+        for k, b in pairs(btns) do posOut["btn_" .. k] = serializeUDim2(b.Position) end
+        for k, b in pairs(floatBtns) do posOut["flt_" .. k] = serializeUDim2(b.Position) end
+        local payload = {
+            pos = posOut,
+            floatVis = floatVis,
+            lockedMain = lockedMain,
+            lockedGroup = lockedGroup,
+            hideLocks = hideLocks,
+            collapsed = collapsed,
+            invCollapsed = invCollapsed,
+            flingForce = flingForce,
+            flingHeavy = flingHeavy,
+            flingStep = flingStep,
+            flingMethod = flingMethod,
+            flingProfile = flingProfile,
+            spinIdx = spinIdx,
+            aimbotOn = aimbotOn,
+            aimbotRange = aimbotRange,
+            lockTargetOn = lockTargetOn,
+            carryMethod = carryMethod,
+            carrySpeed = carrySpeed,
+            carryWalkMode = carryWalkMode,
+            antiAfkOn = antiAfkOn,
+            fastJoinOn = fastJoinOn,
+            lowLatencyOn = lowLatencyOn,
+            leadMs = leadMs,
+            attackModeOn = attackModeOn,
+            selectedTool = selectedTool,
+        }
+        pcall(function() writefile(STATE_FILE, HS:JSONEncode(payload)) end)
+    end
 
     local function findAltRoot()
         local altPlr = Players:FindFirstChild(ALT)
@@ -538,12 +642,11 @@ local function runOwner()
         end
     end)
 
-    local collapsed = false
     local panel = Instance.new("TextButton") panel.Position, panel.Size = UDim2.new(0, 10, 0, 60), UDim2.new(0, 355, 0, 198)
     panel.BackgroundColor3, panel.BackgroundTransparency = Color3.new(0, 0, 0), 0.35 panel.TextColor3, panel.TextSize, panel.Font = Color3.new(1, 1, 1), 13, Enum.Font.Code
     panel.TextWrapped, panel.TextXAlignment, panel.TextYAlignment = true, Enum.TextXAlignment.Left, Enum.TextYAlignment.Top
     panel.AutoButtonColor, panel.Text, panel.ZIndex, panel.Parent = false, "", 10, gui Instance.new("UICorner", panel).CornerRadius = UDim.new(0, 6)
-    panel.Activated:Connect(function() collapsed = not collapsed end)
+    panel.Activated:Connect(function() collapsed = not collapsed if saveState then saveState() end end)
 
     local function age(t) return t == 0 and "-" or (math.floor(tick() - t) .. "sn once") end
     local function altIsR6() return S.altInfo ~= nil and S.altInfo.rig == "R6" end
@@ -559,7 +662,7 @@ local function runOwner()
         return "Surum: GUNCEL (" .. SCRIPT_VER .. ")"
     end
 
-    local function panelText()
+    panelText = function()
         local altPing = (S.altInfo and tonumber(S.altInfo.ping)) or 0
         local pCnt = (S.altInfo and tonumber(S.altInfo.players)) or 0
         local pMax = (S.altInfo and tonumber(S.altInfo.maxPlayers)) or 0
@@ -614,21 +717,35 @@ local function runOwner()
 
     local function setMode(m) mode = (mode == m) and "none" or m refresh() end
     local function isGroupLocked() return lockedGroup end
-    makeDraggable(standBtn, g1, function() return lockedMain end, function() standOn = not standOn if not standOn then mode, piloting, carryOn, carryAdjusting, mimicOn, emoteSig, emoteMsg, attackActive = "none", false, false, false, false, "", "kapali", false end refresh() end)
-    bindTap(lockMain, function() lockedMain = not lockedMain refresh() end)
+    makeDraggable(standBtn, g1, function() return lockedMain end, function() standOn = not standOn if not standOn then mode, piloting, carryOn, carryAdjusting, mimicOn, emoteSig, emoteMsg, attackActive = "none", false, false, false, false, "", "kapali", false end refresh() end, "g1")
+    bindTap(lockMain, function() lockedMain = not lockedMain refresh() saveState() end)
     bindTap(gearBtn, function() settingsOpen = not settingsOpen refresh() end)
-    makeDraggable(sTitle, settingsFrame, function() return false end, function() end)
-    bindTap(hideLocksBtn, function() hideLocks = not hideLocks refresh() end)
-    bindTap(flingModeBtn, function() flingMethod = (flingMethod == "iy") and "old" or "iy" sent = nil refresh() end)
-    bindTap(flingProfileBtn, function() flingProfile = (flingProfile == "spin_ram") and "impulse" or "spin_ram" sent = nil refresh() end)
-    bindTap(spinModeBtn, function() spinIdx = (spinIdx % #SPIN_MODES) + 1 sent = nil refresh() end)
-    bindTap(carryMethodBtn, function() carryMethod = (carryMethod == "normal") and "sync" or "normal" sent = nil refresh() end)
-    bindTap(leadDefaultBtn, function() leadMs = 120 sent = nil refreshSettings() end)
+    makeDraggable(sTitle, settingsFrame, function() return false end, function() end, "settingsFrame")
+    bindTap(hideLocksBtn, function() hideLocks = not hideLocks refresh() saveState() end)
+    bindTap(flingModeBtn, function() flingMethod = (flingMethod == "iy") and "old" or "iy" sent = nil refresh() saveState() end)
+    bindTap(flingProfileBtn, function() flingProfile = (flingProfile == "spin_ram") and "impulse" or "spin_ram" sent = nil refresh() saveState() end)
+    bindTap(spinModeBtn, function() spinIdx = (spinIdx % #SPIN_MODES) + 1 sent = nil refresh() saveState() end)
+    bindTap(carryMethodBtn, function() carryMethod = (carryMethod == "normal") and "sync" or "normal" sent = nil refresh() saveState() end)
+    bindTap(leadDefaultBtn, function() leadMs = 120 sent = nil refreshSettings() saveState() end)
     bindTap(attackBtn, function() attackActive = not attackActive sent = nil refresh() end)
-    bindTap(invHeader, function() invCollapsed = not invCollapsed refresh() end)
+    bindTap(invHeader, function() invCollapsed = not invCollapsed refresh() saveState() end)
     bindTap(jumpBtn, function() jumpId = tostring(math.floor(tick() * 1000)) end)
     bindTap(resetBtn, function() resetPulse = resetPulse + 1 sent = nil resetBtn.Text = "Reset Gonderildi" task.delay(0.8, function() if resetBtn then resetBtn.Text = "Reset (Yan Hesap)" end end) end)
+    bindTap(clearSaveBtn, function()
+        pcall(function() if delfile and isfile and isfile(STATE_FILE) then delfile(STATE_FILE) end end)
+        savedPos = {} floatVis = {} lockedMain = false lockedGroup = false hideLocks = false collapsed = false invCollapsed = false
+        g1.Position = UDim2.new(1, -210, 0.18, 0)
+        lockGroup.Position = UDim2.new(1, -188, 0.25, 0)
+        settingsFrame.Position = UDim2.new(0.5, -170, 0.18, 0)
+        for _, d in ipairs(defs) do if btns[d[1]] then btns[d[1]].Position = UDim2.new(1, -134, d[3], 0) end end
+        local idx = 0
+        for k, b in pairs(floatBtns) do b.Position = UDim2.new(0, 16, 0.35 + (idx * 0.07), 0) idx = idx + 1 end
+        refresh()
+        clearSaveBtn.Text = "Kayit Silindi"
+        task.delay(0.9, function() if clearSaveBtn then clearSaveBtn.Text = "Kaydi Sifirla (Tus & Ayar)" end end)
+    end)
     bindTap(rejoinBtn, function()
+        saveState()
         rejoinBtn.Text = "Stand Rejoin Gonderiliyor..."
         armTeleportReload()
         standRejoinSeq = math.floor(tick() * 1000)
@@ -661,14 +778,14 @@ local function runOwner()
     bindHoldOffset(carryUpBtn, 0.25)
     bindHoldOffset(carryDownBtn, -0.25)
 
-    makeDraggable(btns.barrage, btns.barrage, isGroupLocked, function() setMode("barrage") end)
-    makeDraggable(btns.kick, btns.kick, isGroupLocked, function() setMode("kick") end)
-    makeDraggable(btns.block, btns.block, isGroupLocked, function() setMode("block") end)
-    makeDraggable(btns.punch, btns.punch, isGroupLocked, function() punchId = tostring(math.floor(tick() * 1000)) punchWindowUntil = tick() + 1.1 sent = nil btns.punch.BackgroundColor3 = ON_COLOR task.delay(0.3, refresh) end)
-    makeDraggable(btns.emote, btns.emote, isGroupLocked, function() toggleMimic() refresh() end)
-    makeDraggable(btns.pilot, btns.pilot, isGroupLocked, function() if not standOn then return end piloting = not piloting if piloting then carryOn = false carryAdjusting = false end pilotAnchorCF = nil sent = nil refresh() end)
-    makeDraggable(btns.carry, btns.carry, isGroupLocked, function() if not standOn then return end carryOn = not carryOn if carryOn then piloting = false carryAdjusting = false carryOffsetY = 0 end sent = nil refresh() end)
-    makeDraggable(lockGroup, lockGroup, isGroupLocked, function() lockedGroup = not lockedGroup refresh() end)
+    makeDraggable(btns.barrage, btns.barrage, isGroupLocked, function() setMode("barrage") end, "btn_barrage")
+    makeDraggable(btns.kick, btns.kick, isGroupLocked, function() setMode("kick") end, "btn_kick")
+    makeDraggable(btns.block, btns.block, isGroupLocked, function() setMode("block") end, "btn_block")
+    makeDraggable(btns.punch, btns.punch, isGroupLocked, function() punchId = tostring(math.floor(tick() * 1000)) punchWindowUntil = tick() + 1.1 sent = nil btns.punch.BackgroundColor3 = ON_COLOR task.delay(0.3, refresh) end, "btn_punch")
+    makeDraggable(btns.emote, btns.emote, isGroupLocked, function() toggleMimic() refresh() end, "btn_emote")
+    makeDraggable(btns.pilot, btns.pilot, isGroupLocked, function() if not standOn then return end piloting = not piloting if piloting then carryOn = false carryAdjusting = false end pilotAnchorCF = nil sent = nil refresh() end, "btn_pilot")
+    makeDraggable(btns.carry, btns.carry, isGroupLocked, function() if not standOn then return end carryOn = not carryOn if carryOn then piloting = false carryAdjusting = false carryOffsetY = 0 end sent = nil refresh() end, "btn_carry")
+    makeDraggable(lockGroup, lockGroup, isGroupLocked, function() lockedGroup = not lockedGroup refresh() saveState() end, "lockGroup")
 
     task.spawn(function() while alive() do task.wait(0.8) refresh() end end)
     refresh() rebuildInventory()
