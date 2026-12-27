@@ -6,7 +6,7 @@ repeat task.wait() until Players.LocalPlayer
 local lp = Players.LocalPlayer
 local OWNER = "Sametreyiz_W0W"
 local ALT = "TheAX660"
-local SCRIPT_VER = "2026.12.27.r36"
+local SCRIPT_VER = "2026.12.27.r37"
 
 local BASE = "https://standout-ac823-default-rtdb.europe-west1.firebasedatabase.app"
 local PATH = "sc_9vK3mQx7LpT2wRz5Nb8Y"
@@ -679,6 +679,30 @@ local function runOwner()
     local hiddenAltParts = {}
     local lastStream = 0
 
+    local ghostFx = {}
+    local function clearGhostFx()
+        for _, o in ipairs(ghostFx) do o:Destroy() end
+        table.clear(ghostFx)
+    end
+    local function ensureGhostFx(char)
+        if ghostFx[1] and ghostFx[1].Parent == char then return end
+        clearGhostFx()
+        local hrp = char:FindFirstChild("HumanoidRootPart")
+        if not hrp then return end
+        local hl = Instance.new("Highlight")
+        hl.FillColor = Color3.new(1, 0, 0)
+        hl.FillTransparency = 0.9
+        hl.OutlineColor = Color3.new(1, 0, 0)
+        hl.Parent = char
+        local box = Instance.new("BoxHandleAdornment")
+        box.Adornee = hrp
+        box.Size = Vector3.new(4, 5.5, 2)
+        box.Color3 = Color3.new(1, 0, 0)
+        box.Transparency = 0.8
+        box.Parent = char
+        ghostFx = {hl, box}
+    end
+
     local function restoreAltParts()
         for p in pairs(hiddenAltParts) do
             if p and p.Parent then pcall(function() p.LocalTransparencyModifier = 0 end) end
@@ -742,15 +766,14 @@ local function runOwner()
             task.spawn(function() pcall(function() lp:RequestStreamAroundAsync(pos) end) end)
         end
 
-        if head and (cam.CFrame.Position - cam.Focus.Position).Magnitude < 1.5 then
-            for _, d in ipairs(char:GetDescendants()) do
-                if d:IsA("BasePart") and (d == head or d:FindFirstAncestorOfClass("Accessory")) then
-                    d.LocalTransparencyModifier = 1
-                    hiddenAltParts[d] = true
-                end
+        ensureGhostFx(char)
+        local firstPerson = (cam.CFrame.Position - cam.Focus.Position).Magnitude < 1.5
+        for _, d in ipairs(char:GetDescendants()) do
+            if d:IsA("BasePart") then
+                local hide = firstPerson and (d == head or d:FindFirstAncestorOfClass("Accessory"))
+                d.LocalTransparencyModifier = hide and 1 or 0.6
+                hiddenAltParts[d] = true
             end
-        else
-            restoreAltParts()
         end
     end
 
@@ -765,17 +788,21 @@ local function runOwner()
                 savedOwnerCam.mode = lp.CameraMode
                 savedOwnerCam.tip = cam.CameraType
                 lp.CameraMode = Enum.CameraMode.Classic
-                lp.CameraMinZoomDistance = 0.5
-                lp.CameraMaxZoomDistance = 0.5
+                lp.CameraMaxZoomDistance = 10 -- ruhun cikisini disaridan gor
+                lp.CameraMinZoomDistance = 10
             end
             RS:BindToRenderStep("StandPilotCam", Enum.RenderPriority.Camera.Value + 1, pilotRenderStep)
             task.delay(0.3, function()
-                if isPilotActive() then lp.CameraMaxZoomDistance = 128 end
+                if isPilotActive() then
+                    lp.CameraMinZoomDistance = 0.5
+                    lp.CameraMaxZoomDistance = 128
+                end
             end)
         elseif not active and pilotBound then
             pilotBound = false
             pcall(function() RS:UnbindFromRenderStep("StandPilotCam") end)
             restoreAltParts()
+            clearGhostFx()
             setOwnerAnchored(false)
             if cam then
                 local myHum = lp.Character and lp.Character:FindFirstChildOfClass("Humanoid")
@@ -795,6 +822,7 @@ local function runOwner()
             cameraConn:Disconnect()
             if pilotBound then pcall(function() RS:UnbindFromRenderStep("StandPilotCam") end) end
             restoreAltParts()
+            clearGhostFx()
             setOwnerAnchored(false)
             return
         end
@@ -1027,6 +1055,8 @@ local function runAlt()
     local ownerVel = {vx = 0, vy = 0, vz = 0, mx = 0, mz = 0, ping = 0, effPing = 0, leadMs = 120}
     local pilotCtrl, lastPilotJumpPulse = nil, nil
     local pilotVelY, pilotGrounded, pilotYaw = 0, false, 0
+    local pilotPhase, pilotT, pilotFrom, pilotTo, pilotPos = nil, 0, nil, nil, nil
+    local pilotChar, pilotNoclip, pilotAnim, pilotAnimName, pilotCollide = nil, nil, {}, nil, {}
     local equippedName, attackActive, lastAtkPulse = "", false, nil
 
     hookAntiAfk(function() return altAntiAfkOn end, alive)
@@ -1096,7 +1126,7 @@ local function runAlt()
         local rig = trackRig or "R15" tr:Play(0.1, 1, speedOf(name)) local after = FREEZE_AFTER[rig] and FREEZE_AFTER[rig][name]
         if after then freezeToken[name] = (freezeToken[name] or 0) + 1 local tok = freezeToken[name] task.delay(after, function() if freezeToken[name] == tok and tr.IsPlaying then local pos = tr.TimePosition pcall(function() tr:AdjustSpeed(0) tr.TimePosition = pos end) end end) end
     end
-    local function desired() if not on or freezeOn then return nil end if mode == "barrage" then return "barrage" end if mode == "kick" and tracks.kick then return "kick" end if mode == "block" then return "block" end if mimicEnabled then return nil end return "idle" end
+    local function desired() if not on or freezeOn then return nil end if pilotPhase and mode == "none" then return nil end if mode == "barrage" then return "barrage" end if mode == "kick" and tracks.kick then return "kick" end if mode == "block" then return "block" end if mimicEnabled then return nil end return "idle" end
     local function syncAnims()
         if resolvedAll and lp.Character then local rig = myRig() if rig and (lp.Character ~= trackChar or trackRig ~= rig or not next(tracks)) then pcall(loadTracks, rig) end end
         if mimicEnabled and on and not freezeOn and mode == "none" and not punching and lastMimicData then applyMimicFrame(lastMimicData) elseif not mimicEnabled and next(mimicTracks) then stopEmote() end
@@ -1218,31 +1248,94 @@ local function runAlt()
         return hit and hit.Position.Y or nil
     end
 
-    local hb = RS.Heartbeat:Connect(function(dt)
-        if not alive() then hb:Disconnect() stopFling() clearOwnerLinks() if altNoFallConn then altNoFallConn:Disconnect() end if altNoFallCharConn then altNoFallCharConn:Disconnect() end return end
-        local mc = lp.Character local m = mc and mc:FindFirstChild("HumanoidRootPart") local hum = mc and mc:FindFirstChildOfClass("Humanoid")
-        if not m then return end
-        local owner = Players:FindFirstChild(OWNER)
-        if owner and owner.Character then ensureNoCollisionBetween(mc, owner.Character) end
+    -- GHOST PILOT: ruh sahibin bedeninden cikar, duvardan gecer, devrilmez
+    local function pilotPlay(name)
+        if pilotAnimName == name then return end
+        if pilotAnimName and pilotAnim[pilotAnimName] then pilotAnim[pilotAnimName]:Stop(0.15) end
+        pilotAnimName = name
+        if pilotAnim[name] then pilotAnim[name]:Play(0.15) end
+    end
 
-        if freezeOn then
-            stopFling() m.Anchored = true m.AssemblyLinearVelocity = Vector3.zero m.AssemblyAngularVelocity = Vector3.zero
-            if hum then hum.PlatformStand = true end
-            return
+    local function endPilot()
+        if not pilotPhase then return end
+        pilotPhase = nil
+        if pilotNoclip then pilotNoclip:Disconnect() pilotNoclip = nil end
+        for part, v in pairs(pilotCollide) do if part.Parent then part.CanCollide = v end end
+        table.clear(pilotCollide)
+        for _, tr in pairs(pilotAnim) do tr:Stop(0.1) end
+        pilotAnim, pilotAnimName = {}, nil
+        pilotVelY, pilotGrounded = 0, false
+        local hum = pilotChar and pilotChar:FindFirstChildOfClass("Humanoid")
+        if hum then hum.AutoRotate = true end
+    end
+
+    local function beginPilot(char, hum)
+        pilotChar = char
+        hum.PlatformStand = false
+        hum.AutoRotate = false
+        hum:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, false)
+        hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false)
+        pilotNoclip = RS.Stepped:Connect(function()
+            if not alive() then endPilot() return end
+            for _, d in ipairs(char:GetDescendants()) do
+                if d:IsA("BasePart") and d.CanCollide then
+                    pilotCollide[d] = true
+                    d.CanCollide = false
+                end
+            end
+        end)
+        local animator = hum:FindFirstChildOfClass("Animator")
+        local animate = char:FindFirstChild("Animate")
+        local r6 = hum.RigType == Enum.HumanoidRigType.R6
+        local list = {
+            idle = r6 and 180435571 or 507766666,
+            run = r6 and 180426354 or 507767714,
+            fall = r6 and 180436148 or 507767968,
+        }
+        for name, id in pairs(list) do
+            local folder = animate and animate:FindFirstChild(name)
+            local a = folder and folder:FindFirstChildOfClass("Animation")
+            if not a then a = Instance.new("Animation") a.AnimationId = "rbxassetid://" .. id end
+            local ok, tr = pcall(function() return animator:LoadAnimation(a) end)
+            if ok and tr then tr.Priority = Enum.AnimationPriority.Movement tr.Looped = true pilotAnim[name] = tr end
+        end
+    end
+
+    -- true donerse bu karede baska hareket calismaz
+    local function ghostStep(char, m, hum, ownerRoot, want, dt)
+        dt = math.min(dt, 0.05)
+        if want and (pilotPhase == nil or pilotPhase == "don") then
+            if not pilotPhase then beginPilot(char, hum) end
+            local body = ownerRoot or m
+            local flat = Vector3.new(body.CFrame.LookVector.X, 0, body.CFrame.LookVector.Z)
+            flat = flat.Magnitude < 0.01 and Vector3.new(0, 0, -1) or flat.Unit
+            pilotFrom = CFrame.lookAt(body.Position, body.Position + flat)
+            pilotTo = pilotFrom + flat * 4
+            pilotYaw = math.atan2(-flat.X, -flat.Z)
+            pilotPhase, pilotT = "cik", 0
+        elseif not want and pilotPhase ~= "don" then
+            pilotFrom = m.CFrame
+            pilotPhase, pilotT = "don", 0
         end
 
-        -- GHOST-STYLE PILOT (ALT): DIK HAREKET + ZEMIN RAYCAST
-        if piloting and type(pilotCtrl) == "table" and pilotCtrl.on then
-            stopFling()
-            dt = math.min(dt, 0.05)
-            m.Anchored = true
-            if hum then hum.PlatformStand = true hum.AutoRotate = false end
+        m.Anchored = false -- sabit parcanin hareketi diger oyunculara gitmez
+        local cf
+        if pilotPhase == "cik" or pilotPhase == "don" then
+            pilotT = pilotT + dt
+            local a = math.min(1, pilotT / 0.6)
+            local goal = pilotPhase == "don" and ownerRoot.CFrame or pilotTo
+            cf = pilotFrom:Lerp(goal, 0.5 - 0.5 * math.cos(math.pi * a))
+            pilotPlay("idle")
+            if a >= 1 then
+                if pilotPhase == "don" then endPilot() return false end
+                pilotPhase, pilotPos = "acik", goal.Position
+                pilotVelY, pilotGrounded = 0, false
+            end
+        else
             local moveXZ = Vector3.new(tonumber(pilotCtrl.mx) or 0, 0, tonumber(pilotCtrl.mz) or 0)
             if moveXZ.Magnitude > 1 then moveXZ = moveXZ.Unit end
             local walking = moveXZ.Magnitude > 0.08
-            if walking then
-                pilotYaw = math.atan2(-moveXZ.X, -moveXZ.Z)
-            end
+            if walking then pilotYaw = math.atan2(-moveXZ.X, -moveXZ.Z) end
             local jp = tonumber(pilotCtrl.jp) or 0
             if lastPilotJumpPulse == nil then
                 lastPilotJumpPulse = jp
@@ -1252,28 +1345,62 @@ local function runAlt()
             end
             pilotVelY = pilotVelY - workspace.Gravity * dt
             local speed = math.clamp(carrySpeed, 16, 48)
-            local pos = m.Position
+            local pos = pilotPos
             local nextPos = pos + moveXZ * speed * dt + Vector3.new(0, pilotVelY * dt, 0)
-            local boy = (hum and hum.RigType == Enum.HumanoidRigType.R6) and 3 or 2.8
+            local boy = (hum.RigType == Enum.HumanoidRigType.R6) and 3 or (hum.HipHeight + m.Size.Y / 2)
             local params = RaycastParams.new()
             params.FilterType = Enum.RaycastFilterType.Exclude
-            local ex = {mc}
-            if owner and owner.Character then ex[#ex + 1] = owner.Character end
+            params.RespectCanCollide = true
+            local ex = {char}
+            for _, p in ipairs(Players:GetPlayers()) do if p.Character then ex[#ex + 1] = p.Character end end
             params.FilterDescendantsInstances = ex
-            local hit = workspace:Raycast(Vector3.new(nextPos.X, pos.Y + 1, nextPos.Z), Vector3.new(0, -(boy + 2 + math.max(0, -pilotVelY * dt)), 0), params)
+            local hit = workspace:Raycast(Vector3.new(nextPos.X, pos.Y, nextPos.Z), Vector3.new(0, -(boy + 1 + math.max(0, -pilotVelY * dt)), 0), params)
             if hit and pilotVelY <= 0 and nextPos.Y - hit.Position.Y <= boy + (pilotGrounded and 1 or 0) then
                 nextPos = Vector3.new(nextPos.X, hit.Position.Y + boy, nextPos.Z)
                 pilotVelY, pilotGrounded = 0, true
             else
                 pilotGrounded = false
             end
+            if nextPos.Y < workspace.FallenPartsDestroyHeight + 50 and ownerRoot then
+                nextPos, pilotVelY = ownerRoot.Position, 0
+            end
+            pilotPos = nextPos
             local lookDir = Vector3.new(-math.sin(pilotYaw), 0, -math.cos(pilotYaw))
-            m.CFrame = CFrame.lookAt(nextPos, nextPos + lookDir)
-            m.AssemblyLinearVelocity = Vector3.zero
-            m.AssemblyAngularVelocity = Vector3.zero
+            cf = CFrame.lookAt(nextPos, nextPos + lookDir)
+            pilotPlay((not pilotGrounded) and "fall" or (walking and "run" or "idle"))
+        end
+
+        m.CFrame = cf
+        m.AssemblyLinearVelocity = Vector3.zero
+        m.AssemblyAngularVelocity = Vector3.zero
+        return true
+    end
+
+    local hb = RS.Heartbeat:Connect(function(dt)
+        if not alive() then hb:Disconnect() stopFling() clearOwnerLinks() if altNoFallConn then altNoFallConn:Disconnect() end if altNoFallCharConn then altNoFallCharConn:Disconnect() end return end
+        local mc = lp.Character local m = mc and mc:FindFirstChild("HumanoidRootPart") local hum = mc and mc:FindFirstChildOfClass("Humanoid")
+        if not m then return end
+        local owner = Players:FindFirstChild(OWNER)
+        if owner and owner.Character then ensureNoCollisionBetween(mc, owner.Character) end
+
+        if freezeOn then
+            endPilot()
+            stopFling() m.Anchored = true m.AssemblyLinearVelocity = Vector3.zero m.AssemblyAngularVelocity = Vector3.zero
+            if hum then hum.PlatformStand = true end
             return
-        else
-            pilotVelY, pilotGrounded = 0, false
+        end
+
+        -- GHOST PILOT (ALT)
+        if pilotPhase and pilotChar ~= mc then endPilot() end
+        local wantPilot = piloting and type(pilotCtrl) == "table" and pilotCtrl.on and hum ~= nil
+        if wantPilot or pilotPhase then
+            local ownerRoot = owner and owner.Character and owner.Character:FindFirstChild("HumanoidRootPart")
+            if not wantPilot and (not on or carryOn or not ownerRoot) then
+                endPilot()
+            else
+                stopFling()
+                if ghostStep(mc, m, hum, ownerRoot, wantPilot, dt) then return end
+            end
         end
 
         local o = owner and owner.Character and owner.Character:FindFirstChild("HumanoidRootPart")
@@ -1436,19 +1563,4 @@ local function runAlt()
                 end
             end
             task.wait(fastMode and 0.1 or 2)
-        end
-    end)
-    task.spawn(function()
-        while alive() do
-            local cnt, rg = 0, myRig() or "R15" for _ in pairs(tracks) do cnt = cnt + 1 end local need = 0 for _ in pairs(IDS[rg]) do need = need + 1 end
-            local pCnt, pMax = #Players:GetPlayers(), tonumber(Players.MaxPlayers) or 0
-            pcall(req, { Url = STATUS_ENDPOINT, Method = "PUT", Headers = {["Content-Type"] = "application/json"}, Body = HS:JSONEncode({ n = math.floor(tick() * 10), on = on, mode = mode, owner = Players:FindFirstChild(OWNER) ~= nil, job = string.sub(game.JobId, 1, 8), anim = cnt, need = need, rig = rg, en = emoteNote, tools = collectTools(), players = pCnt, maxPlayers = pMax, ping = altPing, v = SCRIPT_VER }) })
-            task.wait(lowLatencyOn and 1.5 or 3)
-        end
-    end)
-end
-
-if lp.Name == ALT then runAlt() else runOwner() end
-]==]
-pcall(function() writefile("stand_unified.lua", SRC) end)
-loadstring(SRC)()
+  
