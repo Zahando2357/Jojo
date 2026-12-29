@@ -6,7 +6,7 @@ repeat task.wait() until Players.LocalPlayer
 local lp = Players.LocalPlayer
 local OWNER = "Sametreyiz_W0W"
 local ALT = "TheAX660"
-local SCRIPT_VER = "2026.12.27.r46"
+local SCRIPT_VER = "2026.12.27.r47"
 local STAND_BUNDLE_ID = "151877143230027"
 
 local BASE = "https://standout-ac823-default-rtdb.europe-west1.firebasedatabase.app"
@@ -118,7 +118,7 @@ local function runOwner()
     local pickingTarget = false
     local frontDistance = 4
     local piloting, carryOn = false, false
-    local pilotShiftLock = true
+    local pilotShiftLock = false
     local carryMethod = "normal"
     local carryOffsetY = 0
     local carrySpeed = 24
@@ -437,7 +437,7 @@ local function runOwner()
     btns.freeze = freezeBtn
     grp[#grp + 1] = freezeBtn
 
-    local shiftLockBtn = mk(gui, "SL:ON", UDim2.new(0, 68, 0, 36), deserializeUDim2(savedPos.btn_shiftlock) or UDim2.new(1, -210, 0.55, 3))
+    local shiftLockBtn = mk(gui, "SL:OFF", UDim2.new(0, 68, 0, 36), deserializeUDim2(savedPos.btn_shiftlock) or UDim2.new(1, -210, 0.55, 3))
     shiftLockBtn.Visible, shiftLockBtn.ZIndex = false, 34
 
     local lockGroup = mk(gui, "🔓", UDim2.new(0, 48, 0, 42), deserializeUDim2(savedPos.lockGroup) or UDim2.new(1, -188, 0.25, 0)) lockGroup.Visible, lockGroup.ZIndex = false, 30
@@ -725,7 +725,7 @@ local function runOwner()
     local savedOwnerChar = {}
     local hiddenAltParts = {}
     local lastStream = 0
-    local camPitch, camDist = 0.22, 10
+    local camPitch, camDist = 0.22, 11
     local lastTouchPos = nil
     local ghostFx = {}
     local extShiftlockWasHidden = false
@@ -792,9 +792,14 @@ local function runOwner()
     UIS.InputChanged:Connect(function(inp, gp)
         if not pilotBound or not isPilotActive() then return end
         if inp.UserInputType == Enum.UserInputType.MouseMovement then
-            pilotYaw = pilotYaw - inp.Delta.X * 0.004 camPitch = math.clamp(camPitch + inp.Delta.Y * 0.004, -0.85, 1.15)
+            pilotYaw = pilotYaw - inp.Delta.X * 0.0045
+            camPitch = math.clamp(camPitch + inp.Delta.Y * 0.0045, -1.15, 1.25)
         elseif inp.UserInputType == Enum.UserInputType.Touch and not gp then
-            if lastTouchPos then local d = inp.Position - lastTouchPos pilotYaw = pilotYaw - d.X * 0.0065 camPitch = math.clamp(camPitch + d.Y * 0.0055, -0.85, 1.15) end
+            if lastTouchPos then
+                local d = inp.Position - lastTouchPos
+                pilotYaw = pilotYaw - d.X * 0.0075
+                camPitch = math.clamp(camPitch + d.Y * 0.0065, -1.15, 1.25)
+            end
             lastTouchPos = inp.Position
         end
     end)
@@ -831,12 +836,16 @@ local function runOwner()
             task.spawn(function() pcall(function() lp:RequestStreamAroundAsync(pos) end) end)
         end
         ensureGhostFx(char)
-        if cam.CameraType ~= Enum.CameraType.Scriptable then cam.CameraType = Enum.CameraType.Scriptable end
-        if cam.CameraSubject ~= hum then cam.CameraSubject = hum end
-        local shoulderRight = pilotShiftLock and 1.75 or 0
-        local rot = CFrame.Angles(0, pilotYaw, 0) * CFrame.Angles(-camPitch, 0, 0)
-        local focus = root.Position + Vector3.new(0, 1.8, 0) + (rot.RightVector * shoulderRight)
-        cam.CFrame = CFrame.lookAt(focus - rot.LookVector * camDist, focus)
+        -- Serbest kamera: oyuncu istedigi acida/mesafede serbestce cevirir, ShiftLock aciksa hafif omuz kaymasi uygular
+        cam.CameraType = Enum.CameraType.Scriptable
+        cam.CameraSubject = hum
+        local shoulderRight = pilotShiftLock and 1.6 or 0
+        local yawCF = CFrame.Angles(0, pilotYaw, 0)
+        local pitchCF = CFrame.Angles(-camPitch, 0, 0)
+        local rot = yawCF * pitchCF
+        local focus = root.Position + Vector3.new(0, 1.85, 0) + (yawCF.RightVector * shoulderRight)
+        local desiredPos = focus - rot.LookVector * camDist
+        cam.CFrame = CFrame.lookAt(desiredPos, focus)
         local firstPerson = camDist < 2
         for _, d in ipairs(char:GetDescendants()) do
             if d:IsA("BasePart") then
@@ -850,7 +859,7 @@ local function runOwner()
     local function pilotRenderStep()
         if not alive() then return end
         local cam = getCam() if not cam or not pilotBound then return end
-        setOwnerAnchored(true) applyShiftLockMouse(true) forceCamToAlt(cam)
+        setOwnerAnchored(true) applyShiftLockMouse(pilotShiftLock) forceCamToAlt(cam)
     end
 
     local wasPiloting, returnUntil = false, 0
@@ -866,11 +875,17 @@ local function runOwner()
             local altRoot = altChar and altChar:FindFirstChild("HumanoidRootPart")
             local refRoot = altRoot or (lp.Character and lp.Character:FindFirstChild("HumanoidRootPart"))
             if refRoot then local lv = refRoot.CFrame.LookVector pilotYaw = math.atan2(-lv.X, -lv.Z) end
-            if cam then savedOwnerCam.min = lp.CameraMinZoomDistance savedOwnerCam.max = lp.CameraMaxZoomDistance savedOwnerCam.mode = lp.CameraMode lp.CameraMode = Enum.CameraMode.Classic lp.CameraMaxZoomDistance = 12 lp.CameraMinZoomDistance = 6 forceCamToAlt(cam) end
+            if cam then
+                savedOwnerCam.min = lp.CameraMinZoomDistance
+                savedOwnerCam.max = lp.CameraMaxZoomDistance
+                savedOwnerCam.mode = lp.CameraMode
+                lp.CameraMode = Enum.CameraMode.Classic
+                cam.CameraType = Enum.CameraType.Scriptable
+                forceCamToAlt(cam)
+            end
             pcall(function() RS:UnbindFromRenderStep("StandPilotCam") end)
-            RS:BindToRenderStep("StandPilotCam", Enum.RenderPriority.Camera.Value + 25, pilotRenderStep)
+            RS:BindToRenderStep("StandPilotCam", Enum.RenderPriority.Camera.Value + 40, pilotRenderStep)
             setOwnerAnchored(true)
-            task.delay(0.3, function() if isPilotActive() then lp.CameraMinZoomDistance = 0.5 lp.CameraMaxZoomDistance = 128 end end)
         elseif active and pilotBound then
             setOwnerAnchored(true)
             if cam then forceCamToAlt(cam) end
@@ -987,7 +1002,7 @@ local function runOwner()
     bindTap(resetBtn, function() resetPulse = resetPulse + 1 sent = nil resetBtn.Text = "Reset Gonderildi" task.delay(0.8, function() if resetBtn then resetBtn.Text = "Reset (Yan Hesap)" end end) end)
     bindTap(clearSaveBtn, function()
         pcall(function() if delfile and isfile and isfile(STATE_FILE) then delfile(STATE_FILE) end end)
-        savedPos = {} floatVis = {} lockedMain = false lockedGroup = false hideLocks = false collapsed = false invCollapsed = false unrestrictedFlingOn = false pickedTargetName = "" frontDistance = 4 pilotShiftLock = true antiFallDmgOn = false standBundle1518On = false
+        savedPos = {} floatVis = {} lockedMain = false lockedGroup = false hideLocks = false collapsed = false invCollapsed = false unrestrictedFlingOn = false pickedTargetName = "" frontDistance = 4 pilotShiftLock = false antiFallDmgOn = false standBundle1518On = false
         g1.Position = UDim2.new(1, -210, 0.18, 0) lockGroup.Position = UDim2.new(1, -188, 0.25, 0) settingsFrame.Position = UDim2.new(0.5, -170, 0.18, 0)
         for _, d in ipairs(defs) do if btns[d[1]] then btns[d[1]].Position = UDim2.new(1, -134, d[3], 0) end end
         freezeBtn.Position = UDim2.new(1, -134, 0.68, 0) shiftLockBtn.Position = UDim2.new(1, -210, 0.55, 3)
@@ -1099,6 +1114,31 @@ local function runAlt()
 
     hookAntiAfk(function() return altAntiAfkOn end, alive)
 
+    -- Tam pasif koruma: asla bir yere oturamaz ve asla takilamaz
+    local function enforcePassiveUnstuck(char)
+        if not char then return end
+        local hum = char:FindFirstChildOfClass("Humanoid")
+        local root = char:FindFirstChild("HumanoidRootPart")
+        if hum then
+            if hum.SeatPart or hum.Sit then
+                pcall(function() hum.Sit = false end)
+            end
+            pcall(function()
+                hum:SetStateEnabled(Enum.HumanoidStateType.Seated, false)
+                hum:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, false)
+                hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false)
+            end)
+        end
+        if root and not root.Anchored then
+            if root.AssemblyLinearVelocity.Magnitude > 500 then
+                root.AssemblyLinearVelocity = Vector3.zero
+            end
+            if root.AssemblyAngularVelocity.Magnitude > 400 then
+                root.AssemblyAngularVelocity = Vector3.zero
+            end
+        end
+    end
+
     local function myRig() local hum = lp.Character and lp.Character:FindFirstChildOfClass("Humanoid") if not hum then return nil end return (hum.RigType == Enum.HumanoidRigType.R6) and "R6" or "R15" end
 
     local bundleTrack = nil
@@ -1132,6 +1172,7 @@ local function runAlt()
         if not root then return end
         altNoFallConn = RS.Heartbeat:Connect(function()
             if not alive() or not root or not root.Parent then if altNoFallConn then altNoFallConn:Disconnect() altNoFallConn = nil end return end
+            enforcePassiveUnstuck(char)
             if freezeOn or piloting then return end
             local v = root.AssemblyLinearVelocity
             if v.Y < -65 then root.AssemblyLinearVelocity = Vector3.new(v.X, -42, v.Z) end
@@ -1255,7 +1296,6 @@ local function runAlt()
     local function startFling() if flingEngaged then return end flingEngaged = true local hum = lp.Character and lp.Character:FindFirstChildOfClass("Humanoid") if hum then if savedAutoRotate == nil then savedAutoRotate = hum.AutoRotate end hum.AutoRotate = false pcall(function() hum:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, false) end) pcall(function() hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false) end) end applyDensity() addThrust() if not noclipConn then noclipConn = RS.Stepped:Connect(function() local c = lp.Character if not c then return end for _, p in ipairs(c:GetDescendants()) do if p:IsA("BasePart") and p.Name ~= "HumanoidRootPart" and p.CanCollide then p.CanCollide = false end end end) end end
     local function stopFling() if not flingEngaged then return end flingEngaged = false removeThrust() if noclipConn then noclipConn:Disconnect() noclipConn = nil end restoreDensity() local hum = lp.Character and lp.Character:FindFirstChildOfClass("Humanoid") if hum then if savedAutoRotate ~= nil then hum.AutoRotate = savedAutoRotate end pcall(function() hum:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, true) end) pcall(function() hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, true) end) end savedAutoRotate = nil local r = getRoot() if r then r.AssemblyLinearVelocity = Vector3.zero r.AssemblyAngularVelocity = Vector3.zero end end
 
-    -- Soft burst fling + kisitlamasiz parca/oyuncu/NPC destegi
     local burstBusy, burstNextHit = false, 0
     local cachedNpcs, cachedParts, lastWorldScan = {}, {}, 0
     local function scanWorldTargets()
@@ -1411,6 +1451,7 @@ local function runAlt()
         if not alive() then endPilot() return end
         local hum = pilotChar and pilotChar:FindFirstChildOfClass("Humanoid") local root = pilotChar and pilotChar:FindFirstChild("HumanoidRootPart")
         if not (hum and root) then return end
+        enforcePassiveUnstuck(pilotChar)
         hum.PlatformStand = false if hum.WalkSpeed < 16 then hum.WalkSpeed = 16 end
         if pilotPhase == "cik" then hum:Move(pilotExitDir, false) if tick() - pilotSince > 0.25 then pilotPhase = "acik" end
         elseif pilotPhase == "don" then local body = ownerBody() if body then root.Anchored = false root.AssemblyLinearVelocity = Vector3.zero root.AssemblyAngularVelocity = Vector3.zero root.CFrame = body.CFrame * IDLE_OFFSET end endPilot()
@@ -1436,6 +1477,7 @@ local function runAlt()
         if not alive() then hb:Disconnect() stopFling() clearOwnerLinks() if altNoFallConn then altNoFallConn:Disconnect() end if altNoFallCharConn then altNoFallCharConn:Disconnect() end if fallHbConn then fallHbConn:Disconnect() end if fallCharConn then fallCharConn:Disconnect() end return end
         local mc = lp.Character local m = mc and mc:FindFirstChild("HumanoidRootPart") local hum = mc and mc:FindFirstChildOfClass("Humanoid")
         if not m then return end
+        enforcePassiveUnstuck(mc)
         local owner = Players:FindFirstChild(OWNER) if owner and owner.Character then ensureNoCollisionBetween(mc, owner.Character) end
         if freezeOn then endPilot() stopFling() m.Anchored = true m.AssemblyLinearVelocity = Vector3.zero m.AssemblyAngularVelocity = Vector3.zero if hum then hum.PlatformStand = true end return end
         if pilotPhase and pilotChar ~= mc then endPilot() end
