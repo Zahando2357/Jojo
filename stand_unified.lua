@@ -6,7 +6,7 @@ repeat task.wait() until Players.LocalPlayer
 local lp = Players.LocalPlayer
 local OWNER = "Sametreyiz_W0W"
 local ALT = "TheAX660"
-local SCRIPT_VER = "2026.12.27.r47"
+local SCRIPT_VER = "2026.12.27.r48"
 local STAND_BUNDLE_ID = "151877143230027"
 
 local BASE = "https://standout-ac823-default-rtdb.europe-west1.firebasedatabase.app"
@@ -725,7 +725,7 @@ local function runOwner()
     local savedOwnerChar = {}
     local hiddenAltParts = {}
     local lastStream = 0
-    local camPitch, camDist = 0.22, 11
+    local camPitch = 0.05
     local lastTouchPos = nil
     local ghostFx = {}
     local extShiftlockWasHidden = false
@@ -757,15 +757,6 @@ local function runOwner()
 
     local function getCam() return workspace.CurrentCamera or workspace:FindFirstChildOfClass("Camera") end
     local function clearGhostFx() for _, o in ipairs(ghostFx) do pcall(function() o:Destroy() end) end table.clear(ghostFx) end
-    local function ensureGhostFx(char)
-        if ghostFx[1] and ghostFx[1].Parent == char then return end
-        clearGhostFx()
-        local hrp = char:FindFirstChild("HumanoidRootPart")
-        if not hrp then return end
-        local hl = Instance.new("Highlight") hl.FillColor = Color3.new(1, 0, 0) hl.FillTransparency = 0.9 hl.OutlineColor = Color3.new(1, 0, 0) hl.Parent = char
-        local box = Instance.new("BoxHandleAdornment") box.Adornee = hrp box.Size = Vector3.new(4, 5.5, 2) box.Color = Color3.new(1, 0, 0) box.Transparency = 0.8 box.Parent = char
-        ghostFx = {hl, box}
-    end
     local function restoreAltParts() for p in pairs(hiddenAltParts) do if p and p.Parent then pcall(function() p.LocalTransparencyModifier = 0 end) end end table.clear(hiddenAltParts) end
     local function setOwnerAnchored(freeze)
         local c = lp.Character local hrp = c and c:FindFirstChild("HumanoidRootPart") local hum = c and c:FindFirstChildOfClass("Humanoid")
@@ -793,12 +784,12 @@ local function runOwner()
         if not pilotBound or not isPilotActive() then return end
         if inp.UserInputType == Enum.UserInputType.MouseMovement then
             pilotYaw = pilotYaw - inp.Delta.X * 0.0045
-            camPitch = math.clamp(camPitch + inp.Delta.Y * 0.0045, -1.15, 1.25)
+            camPitch = math.clamp(camPitch + inp.Delta.Y * 0.0045, -1.25, 1.25)
         elseif inp.UserInputType == Enum.UserInputType.Touch and not gp then
             if lastTouchPos then
                 local d = inp.Position - lastTouchPos
                 pilotYaw = pilotYaw - d.X * 0.0075
-                camPitch = math.clamp(camPitch + d.Y * 0.0065, -1.15, 1.25)
+                camPitch = math.clamp(camPitch + d.Y * 0.0065, -1.25, 1.25)
             end
             lastTouchPos = inp.Position
         end
@@ -817,40 +808,28 @@ local function runOwner()
     local function forceCamToAlt(cam)
         if not cam then return end
         local char = findAltChar()
+        local head = char and char:FindFirstChild("Head")
         local root = char and (char:FindFirstChild("HumanoidRootPart") or char:FindFirstChild("Torso"))
         local hum = char and char:FindFirstChildOfClass("Humanoid")
-        if not (char and root and hum) then
-            local myRoot = lp.Character and lp.Character:FindFirstChild("HumanoidRootPart")
-            if myRoot then
-                cam.CameraType = Enum.CameraType.Scriptable
-                local focus = myRoot.Position + Vector3.new(0, 2, 0)
-                local rot = CFrame.Angles(0, pilotYaw, 0) * CFrame.Angles(-camPitch, 0, 0)
-                cam.CFrame = CFrame.lookAt(focus - rot.LookVector * camDist, focus)
-            end
-            return
-        end
-        local head = char:FindFirstChild("Head")
+        if not (char and (head or root) and hum) then return end
         if head and os.clock() - lastStream > 1 then
             lastStream = os.clock()
             local pos = head.Position
             task.spawn(function() pcall(function() lp:RequestStreamAroundAsync(pos) end) end)
         end
-        ensureGhostFx(char)
-        -- Serbest kamera: oyuncu istedigi acida/mesafede serbestce cevirir, ShiftLock aciksa hafif omuz kaymasi uygular
+        clearGhostFx()
         cam.CameraType = Enum.CameraType.Scriptable
         cam.CameraSubject = hum
-        local shoulderRight = pilotShiftLock and 1.6 or 0
+        local eyePos = head and head.Position or (root.Position + Vector3.new(0, 1.8, 0))
         local yawCF = CFrame.Angles(0, pilotYaw, 0)
         local pitchCF = CFrame.Angles(-camPitch, 0, 0)
-        local rot = yawCF * pitchCF
-        local focus = root.Position + Vector3.new(0, 1.85, 0) + (yawCF.RightVector * shoulderRight)
-        local desiredPos = focus - rot.LookVector * camDist
-        cam.CFrame = CFrame.lookAt(desiredPos, focus)
-        local firstPerson = camDist < 2
+        local lookDir = (yawCF * pitchCF).LookVector
+        local shoulderOffset = pilotShiftLock and (yawCF.RightVector * 0.65) or Vector3.zero
+        local camPos = eyePos + shoulderOffset + (lookDir * 0.25)
+        cam.CFrame = CFrame.lookAt(camPos, camPos + lookDir)
         for _, d in ipairs(char:GetDescendants()) do
             if d:IsA("BasePart") then
-                local hide = firstPerson and (d == head or d:FindFirstAncestorOfClass("Accessory"))
-                d.LocalTransparencyModifier = hide and 1 or 0.6
+                d.LocalTransparencyModifier = 1
                 hiddenAltParts[d] = true
             end
         end
@@ -1114,7 +1093,6 @@ local function runAlt()
 
     hookAntiAfk(function() return altAntiAfkOn end, alive)
 
-    -- Tam pasif koruma: asla bir yere oturamaz ve asla takilamaz
     local function enforcePassiveUnstuck(char)
         if not char then return end
         local hum = char:FindFirstChildOfClass("Humanoid")
@@ -1130,10 +1108,10 @@ local function runAlt()
             end)
         end
         if root and not root.Anchored then
-            if root.AssemblyLinearVelocity.Magnitude > 500 then
+            if root.AssemblyLinearVelocity.Magnitude > 7500 then
                 root.AssemblyLinearVelocity = Vector3.zero
             end
-            if root.AssemblyAngularVelocity.Magnitude > 400 then
+            if root.AssemblyAngularVelocity.Magnitude > 120000 then
                 root.AssemblyAngularVelocity = Vector3.zero
             end
         end
@@ -1289,10 +1267,27 @@ local function runAlt()
     local origProps, thrust, angVel, noclipConn, flingEngaged = {}, nil, nil, nil, false
     local savedAutoRotate, spinPhase = nil, 0
     local function getRoot() local c = lp.Character return c and (c:FindFirstChild("HumanoidRootPart") or c:FindFirstChild("Torso")) end
-    local function applyDensity() local c = lp.Character if not c then return end for _, p in ipairs(c:GetDescendants()) do if p:IsA("BasePart") then if origProps[p] == nil then origProps[p] = p.CustomPhysicalProperties or false end local done = false if TRY_INFINITE_DENSITY then done = pcall(function() p.CustomPhysicalProperties = PhysicalProperties.new(math.huge, 0.3, 0.5) end) end if not done then pcall(function() p.CustomPhysicalProperties = PhysicalProperties.new(flingHeavy, 0.3, 0.5) end) end end end end
+    local function applyDensity()
+        local c = lp.Character if not c then return end
+        for _, p in ipairs(c:GetDescendants()) do
+            if p:IsA("BasePart") then
+                if origProps[p] == nil then origProps[p] = p.CustomPhysicalProperties or false end
+                pcall(function() p.CustomPhysicalProperties = PhysicalProperties.new(100, 0.0, 0.0, 100, 100) end)
+            end
+        end
+    end
     local function restoreDensity() for p, props in pairs(origProps) do if p.Parent then pcall(function() p.CustomPhysicalProperties = props or nil end) end end origProps = {} end
     local function removeThrust() if thrust then thrust:Destroy() thrust = nil end if angVel then angVel:Destroy() angVel = nil end local r = getRoot() if r then for _, c in ipairs(r:GetChildren()) do if (c:IsA("BodyThrust") and c.Name == "NDSIYFling") or (c:IsA("BodyGyro") and c.Name == "NDSShiftLockGyro") or (c:IsA("BodyAngularVelocity") and c.Name == "NDSMaxSpin") then c:Destroy() end end end end
-    local function addThrust() local r = getRoot() if not r then return end removeThrust() local pwr = math.max(10, flingForce) thrust = Instance.new("BodyThrust") thrust.Name, thrust.Force, thrust.Location, thrust.Parent = "NDSIYFling", Vector3.new(pwr * 18, pwr * 9, pwr * 18), r.Position, r angVel = Instance.new("BodyAngularVelocity") angVel.Name, angVel.MaxTorque, angVel.AngularVelocity, angVel.Parent = "NDSMaxSpin", Vector3.new(math.huge, math.huge, math.huge), Vector3.new(0, math.max(300, pwr * 1.8), 0), r end
+    local function addThrust()
+        local r = getRoot() if not r then return end
+        removeThrust()
+        local pwr = math.max(100, tonumber(flingForce) or 100)
+        local spinSpeed = math.clamp(pwr * 85, 18000, 99999)
+        angVel = Instance.new("BodyAngularVelocity")
+        angVel.Name, angVel.MaxTorque, angVel.AngularVelocity, angVel.P, angVel.Parent = "NDSMaxSpin", Vector3.new(math.huge, math.huge, math.huge), Vector3.new(0, spinSpeed, 0), 125000, r
+        thrust = Instance.new("BodyThrust")
+        thrust.Name, thrust.Force, thrust.Location, thrust.Parent = "NDSIYFling", Vector3.new(pwr * 95, pwr * 45, pwr * 95), Vector3.zero, r
+    end
     local function startFling() if flingEngaged then return end flingEngaged = true local hum = lp.Character and lp.Character:FindFirstChildOfClass("Humanoid") if hum then if savedAutoRotate == nil then savedAutoRotate = hum.AutoRotate end hum.AutoRotate = false pcall(function() hum:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, false) end) pcall(function() hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false) end) end applyDensity() addThrust() if not noclipConn then noclipConn = RS.Stepped:Connect(function() local c = lp.Character if not c then return end for _, p in ipairs(c:GetDescendants()) do if p:IsA("BasePart") and p.Name ~= "HumanoidRootPart" and p.CanCollide then p.CanCollide = false end end end) end end
     local function stopFling() if not flingEngaged then return end flingEngaged = false removeThrust() if noclipConn then noclipConn:Disconnect() noclipConn = nil end restoreDensity() local hum = lp.Character and lp.Character:FindFirstChildOfClass("Humanoid") if hum then if savedAutoRotate ~= nil then hum.AutoRotate = savedAutoRotate end pcall(function() hum:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, true) end) pcall(function() hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, true) end) end savedAutoRotate = nil local r = getRoot() if r then r.AssemblyLinearVelocity = Vector3.zero r.AssemblyAngularVelocity = Vector3.zero end end
 
@@ -1320,6 +1315,15 @@ local function runAlt()
 
     local function findBurstTarget(hrp, range, unrestricted)
         local best, bestDist = nil, unrestricted and math.huge or range
+        if os.clock() - lastWorldScan > 1 then lastWorldScan = os.clock() scanWorldTargets() end
+        if unrestricted then
+            for _, pt in ipairs(cachedParts) do
+                if pt and pt.Parent and pt:IsA("BasePart") and not pt.Anchored then
+                    local d = (pt.Position - hrp.Position).Magnitude
+                    if d <= bestDist then bestDist = d best = pt end
+                end
+            end
+        end
         for _, p in ipairs(Players:GetPlayers()) do
             if p ~= lp and (unrestricted or p.Name ~= OWNER) and p.Character then
                 local t = p.Character:FindFirstChild("HumanoidRootPart")
@@ -1329,19 +1333,10 @@ local function runAlt()
                 end
             end
         end
-        if os.clock() - lastWorldScan > 2 then lastWorldScan = os.clock() scanWorldTargets() end
         for _, t in ipairs(cachedNpcs) do
-            if t.Parent then
+            if t and t.Parent then
                 local d = (t.Position - hrp.Position).Magnitude
                 if d <= bestDist then bestDist = d best = t end
-            end
-        end
-        if unrestricted then
-            for _, pt in ipairs(cachedParts) do
-                if pt.Parent and not pt.Anchored then
-                    local d = (pt.Position - hrp.Position).Magnitude
-                    if d <= bestDist then bestDist = d best = pt end
-                end
             end
         end
         return best
@@ -1352,34 +1347,28 @@ local function runAlt()
         burstBusy = true
         local origin = hrp.CFrame
         local oldProps = hrp.CustomPhysicalProperties
-        local heavy = unrestricted and math.huge or math.max(100, tonumber(flingHeavy) or 400)
-        local pwr = math.max(10, tonumber(flingForce) or 100)
-        local duration = unrestricted and 0.28 or 0.5
-        local cooldown = unrestricted and 0.08 or 0.6
-        local lead = 0.06
-        pcall(function() hrp.CustomPhysicalProperties = PhysicalProperties.new(heavy, 0.3, 0, 1, 1) end)
+        local pwr = math.max(100, tonumber(flingForce) or 100)
+        local spinAmt = math.clamp(pwr * 90, 20000, 99999)
+        local duration = unrestricted and 0.45 or 0.65
+        local cooldown = unrestricted and 0.05 or 0.35
+        pcall(function() hrp.CustomPhysicalProperties = PhysicalProperties.new(100, 0.0, 0.0, 100, 100) end)
+
+        local bav = Instance.new("BodyAngularVelocity")
+        bav.Name = "StandBurstSpin"
+        bav.MaxTorque = Vector3.new(math.huge, math.huge, math.huge)
+        bav.AngularVelocity = Vector3.new(spinAmt * 0.35, spinAmt, spinAmt * 0.35)
+        bav.P = 125000
+        bav.Parent = hrp
 
         local t0 = os.clock()
         local finished = false
-        local dir = origin.LookVector
-        local function updateDir()
-            if not thrp or not thrp.Parent then return end
-            local flat = Vector3.new(thrp.Position.X - origin.Position.X, 0, thrp.Position.Z - origin.Position.Z)
-            if flat.Magnitude > 0.1 then dir = flat.Unit end
-        end
-
-        local stepConn, hbConn
-        stepConn = RS.Stepped:Connect(function()
-            if not finished and hrp.Parent then
-                hrp.AssemblyLinearVelocity = dir * pwr + Vector3.new(0, 15, 0)
-            end
-        end)
+        local hbConn
         hbConn = RS.Heartbeat:Connect(function()
             local cancel = (not alive()) or (not flingOn) or (flingMethod ~= "old") or (os.clock() - t0 >= duration) or (not hrp.Parent) or (not thrp) or (not thrp.Parent)
             if cancel then
                 finished = true
                 if hbConn then hbConn:Disconnect() end
-                if stepConn then stepConn:Disconnect() end
+                pcall(function() bav:Destroy() end)
                 if hrp and hrp.Parent then
                     hrp.AssemblyLinearVelocity = Vector3.zero
                     hrp.AssemblyAngularVelocity = Vector3.zero
@@ -1390,13 +1379,19 @@ local function runAlt()
                 burstNextHit = os.clock() + cooldown
                 return
             end
-            updateDir()
-            local pred = thrp.Position + thrp.AssemblyLinearVelocity * lead
-            hrp.CFrame = CFrame.new(pred - dir * 0.8, pred)
-            hrp.AssemblyLinearVelocity = dir * pwr + Vector3.new(0, 15, 0)
-            if unrestricted and thrp:IsA("BasePart") and not thrp.Anchored then
+            local toTarget = thrp.Position - hrp.Position
+            local dist = toTarget.Magnitude
+            local dir = dist > 0.05 and toTarget.Unit or origin.LookVector
+            if dist > 9 then
+                hrp.CFrame = CFrame.new(thrp.Position - dir * 2.2, thrp.Position)
+            end
+            hrp.AssemblyAngularVelocity = Vector3.new(spinAmt * 0.35, spinAmt, spinAmt * 0.35)
+            hrp.AssemblyLinearVelocity = dir * math.clamp(pwr * 4.5, 450, 6500) + Vector3.new(0, 65, 0)
+            if thrp:IsA("BasePart") and not thrp.Anchored then
                 pcall(function()
-                    thrp.AssemblyLinearVelocity = dir * (pwr * 1.5) + Vector3.new(0, 35, 0)
+                    thrp.AssemblyAngularVelocity = Vector3.new(0, spinAmt * 0.5, 0)
+                    thrp.AssemblyLinearVelocity = dir * math.clamp(pwr * 5, 600, 8000) + Vector3.new(0, 120, 0)
+                    thrp:ApplyImpulse(dir * math.clamp(pwr * 120, 8000, 150000) + Vector3.new(0, 25000, 0))
                 end)
             end
         end)
@@ -1506,13 +1501,16 @@ local function runAlt()
                 else
                     startFling()
                     local targetRoot = findAimbotTarget(m.Position, math.huge)
-                    local pwr = math.max(10, flingForce)
+                    local pwr = math.max(100, tonumber(flingForce) or 100)
+                    local spinY = math.clamp(pwr * 90, 20000, 99999)
                     if targetRoot then
-                        local dir = (targetRoot.Position - m.Position)
-                        local unitDir = dir.Magnitude > 0.05 and dir.Unit or Vector3.new(0, 0, -1)
-                        m.CFrame = CFrame.new(targetRoot.Position - unitDir * 1.2, targetRoot.Position)
-                        m.AssemblyLinearVelocity = unitDir * math.clamp(pwr * 2.5, 450, 4500) + Vector3.new(0, 45, 0)
-                        if angVel then angVel.AngularVelocity = Vector3.new(0, math.clamp(pwr * 3, 900, 9000), 0) end
+                        local delta = targetRoot.Position - m.Position
+                        local dist = delta.Magnitude
+                        local unitDir = dist > 0.05 and delta.Unit or Vector3.new(0, 0, -1)
+                        if dist > 8 then m.CFrame = CFrame.new(targetRoot.Position - unitDir * 2.0, targetRoot.Position) end
+                        m.AssemblyAngularVelocity = Vector3.new(0, spinY, 0)
+                        m.AssemblyLinearVelocity = unitDir * math.clamp(pwr * 4.5, 500, 6500) + Vector3.new(0, 70, 0)
+                        if angVel then angVel.AngularVelocity = Vector3.new(0, spinY, 0) end
                     end
                     return
                 end
@@ -1556,23 +1554,28 @@ local function runAlt()
             else
                 startFling()
                 local targetRoot = aimbotOn and findAimbotTarget(baseCF.Position, unrestrictedFlingOn and math.huge or aimbotRange) or nil
-                local pwr = math.max(1, flingForce)
+                local pwr = math.max(100, tonumber(flingForce) or 100)
+                local spinY = math.clamp(pwr * 90, 20000, 99999)
                 if targetRoot then
-                    local dir = (targetRoot.Position - m.Position) local unitDir = dir.Magnitude > 0.05 and dir.Unit or Vector3.new(0, 0, -1)
+                    local delta = targetRoot.Position - m.Position
+                    local dist = delta.Magnitude
+                    local unitDir = dist > 0.05 and delta.Unit or Vector3.new(0, 0, -1)
+                    if dist > 8 then m.CFrame = CFrame.new(targetRoot.Position - unitDir * 2.0, targetRoot.Position) end
                     if unrestrictedFlingOn then
-                        m.CFrame = CFrame.new(targetRoot.Position - unitDir * 1.1, targetRoot.Position)
-                        m.AssemblyLinearVelocity = unitDir * math.clamp(pwr * 2.5, 450, 4500) + Vector3.new(0, 45, 0)
+                        m.AssemblyAngularVelocity = Vector3.new(0, spinY, 0)
+                        m.AssemblyLinearVelocity = unitDir * math.clamp(pwr * 4.5, 500, 6500) + Vector3.new(0, 70, 0)
                     elseif flingProfile == "impulse" then
-                        pcall(function() m:ApplyImpulse(unitDir * math.clamp(pwr * 32, 1400, 16000)) end)
+                        pcall(function() m:ApplyImpulse(unitDir * math.clamp(pwr * 120, 8000, 150000)) end)
                     else
-                        m.AssemblyLinearVelocity = unitDir * math.clamp(pwr * 1.25, 260, 1600)
+                        m.AssemblyAngularVelocity = Vector3.new(0, spinY, 0)
+                        m.AssemblyLinearVelocity = unitDir * math.clamp(pwr * 3.5, 450, 4500)
                     end
-                    if angVel then angVel.AngularVelocity = Vector3.new(0, math.clamp(pwr * (unrestrictedFlingOn and 3 or 1.8), 550, unrestrictedFlingOn and 9000 or 4600), 0) end
+                    if angVel then angVel.AngularVelocity = Vector3.new(0, spinY, 0) end
                 else
                     local ownerLook = Vector3.new(baseCF.LookVector.X, 0, baseCF.LookVector.Z) ownerLook = ownerLook.Magnitude < 0.01 and Vector3.new(0, 0, -1) or ownerLook.Unit
                     local look = computeSpinCF(baseCF.Position + ownerLook * 2.8, ownerLook, dt)
                     if (m.Position - look.Position).Magnitude > 5.5 then m.CFrame = look end
-                    if angVel then angVel.AngularVelocity = Vector3.new(0, math.clamp(pwr * 1.4, 450, 3800), 0) end
+                    if angVel then angVel.AngularVelocity = Vector3.new(0, spinY, 0) end
                 end
                 return
             end
