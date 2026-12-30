@@ -6,7 +6,7 @@ repeat task.wait() until Players.LocalPlayer
 local lp = Players.LocalPlayer
 local OWNER = "Sametreyiz_W0W"
 local ALT = "TheAX660"
-local SCRIPT_VER = "2026.12.27.r48"
+local SCRIPT_VER = "2026.12.27.r49"
 local STAND_BUNDLE_ID = "151877143230027"
 
 local BASE = "https://standout-ac823-default-rtdb.europe-west1.firebasedatabase.app"
@@ -240,6 +240,9 @@ local function runOwner()
 
     local pilotJumpPulse = 0
     local pilotYaw = 0
+    local pilotZoom = 12
+    local lastPinchDist = nil
+    local activeTouches = {}
     local function isPilotActive() return standOn and piloting and not freezeOn end
     UIS.JumpRequest:Connect(function()
         if isPilotActive() then
@@ -505,6 +508,10 @@ local function runOwner()
     end, "flt_picktarget")
 
     UIS.InputBegan:Connect(function(inp, gp)
+        if inp.UserInputType == Enum.UserInputType.Touch then
+            activeTouches[inp] = inp.Position
+            lastPinchDist = nil
+        end
         if not pickingTarget or not alive() then return end
         if inp.UserInputType == Enum.UserInputType.Touch or inp.UserInputType == Enum.UserInputType.MouseButton1 then
             local cam = workspace.CurrentCamera
@@ -725,7 +732,7 @@ local function runOwner()
     local savedOwnerChar = {}
     local hiddenAltParts = {}
     local lastStream = 0
-    local camPitch = 0.05
+    local camPitch = 0.12
     local lastTouchPos = nil
     local ghostFx = {}
     local extShiftlockWasHidden = false
@@ -780,9 +787,25 @@ local function runOwner()
             elseif UIS.MouseBehavior == Enum.MouseBehavior.LockCenter then UIS.MouseBehavior = Enum.MouseBehavior.Default end
         end)
     end
+
     UIS.InputChanged:Connect(function(inp, gp)
+        if inp.UserInputType == Enum.UserInputType.Touch then
+            activeTouches[inp] = inp.Position
+            local pts = {}
+            for _, pos in pairs(activeTouches) do pts[#pts + 1] = pos end
+            if #pts >= 2 and pilotBound and isPilotActive() then
+                local d = (pts[1] - pts[2]).Magnitude
+                if lastPinchDist then
+                    pilotZoom = math.clamp(pilotZoom - (d - lastPinchDist) * 0.04, 0.5, 45)
+                end
+                lastPinchDist = d
+                return
+            end
+        end
         if not pilotBound or not isPilotActive() then return end
-        if inp.UserInputType == Enum.UserInputType.MouseMovement then
+        if inp.UserInputType == Enum.UserInputType.MouseWheel then
+            pilotZoom = math.clamp(pilotZoom - inp.Position.Z * 2.2, 0.5, 45)
+        elseif inp.UserInputType == Enum.UserInputType.MouseMovement then
             pilotYaw = pilotYaw - inp.Delta.X * 0.0045
             camPitch = math.clamp(camPitch + inp.Delta.Y * 0.0045, -1.25, 1.25)
         elseif inp.UserInputType == Enum.UserInputType.Touch and not gp then
@@ -794,7 +817,14 @@ local function runOwner()
             lastTouchPos = inp.Position
         end
     end)
-    UIS.InputEnded:Connect(function(inp) if inp.UserInputType == Enum.UserInputType.Touch then lastTouchPos = nil end end)
+
+    UIS.InputEnded:Connect(function(inp)
+        if inp.UserInputType == Enum.UserInputType.Touch then
+            activeTouches[inp] = nil
+            lastPinchDist = nil
+            lastTouchPos = nil
+        end
+    end)
 
     local function findAltChar()
         local altPlr = Players:FindFirstChild(ALT)
@@ -820,17 +850,30 @@ local function runOwner()
         clearGhostFx()
         cam.CameraType = Enum.CameraType.Scriptable
         cam.CameraSubject = hum
-        local eyePos = head and head.Position or (root.Position + Vector3.new(0, 1.8, 0))
+        local focusPos = (head and head.Position or root.Position) + Vector3.new(0, 0.8, 0)
         local yawCF = CFrame.Angles(0, pilotYaw, 0)
         local pitchCF = CFrame.Angles(-camPitch, 0, 0)
         local lookDir = (yawCF * pitchCF).LookVector
-        local shoulderOffset = pilotShiftLock and (yawCF.RightVector * 0.65) or Vector3.zero
-        local camPos = eyePos + shoulderOffset + (lookDir * 0.25)
-        cam.CFrame = CFrame.lookAt(camPos, camPos + lookDir)
+        local shoulderOffset = pilotShiftLock and (yawCF.RightVector * 1.45 + Vector3.new(0, 0.45, 0)) or Vector3.zero
+        local dist = math.clamp(pilotZoom, 0.5, 45)
+        local desiredPos = focusPos + shoulderOffset - lookDir * dist
+        if dist > 2.5 then
+            local rp = RaycastParams.new()
+            rp.FilterType = Enum.RaycastFilterType.Exclude
+            local ex = {char}
+            if lp.Character then ex[#ex + 1] = lp.Character end
+            rp.FilterDescendantsInstances = ex
+            local hit = workspace:Raycast(focusPos, desiredPos - focusPos, rp)
+            if hit then
+                desiredPos = hit.Position + lookDir * 0.6
+            end
+        end
+        cam.CFrame = CFrame.lookAt(desiredPos, focusPos + shoulderOffset + lookDir * 2)
+        local fade = (dist <= 1.8) and 1 or 0
         for _, d in ipairs(char:GetDescendants()) do
             if d:IsA("BasePart") then
-                d.LocalTransparencyModifier = 1
-                hiddenAltParts[d] = true
+                d.LocalTransparencyModifier = fade
+                hiddenAltParts[d] = (fade == 1) or nil
             end
         end
     end
@@ -838,7 +881,8 @@ local function runOwner()
     local function pilotRenderStep()
         if not alive() then return end
         local cam = getCam() if not cam or not pilotBound then return end
-        setOwnerAnchored(true) applyShiftLockMouse(pilotShiftLock) forceCamToAlt(cam)
+        applyShiftLockMouse(pilotShiftLock)
+        forceCamToAlt(cam)
     end
 
     local wasPiloting, returnUntil = false, 0
@@ -849,7 +893,11 @@ local function runOwner()
         local active = now or (standOn and not freezeOn and tick() < returnUntil)
         local cam = getCam()
         if active and not pilotBound then
-            pilotBound = true setExternalShiftlockSuppressed(true)
+            pilotBound = true
+            pilotZoom = 12
+            lastPinchDist = nil
+            table.clear(activeTouches)
+            setExternalShiftlockSuppressed(true)
             local altChar = findAltChar()
             local altRoot = altChar and altChar:FindFirstChild("HumanoidRootPart")
             local refRoot = altRoot or (lp.Character and lp.Character:FindFirstChild("HumanoidRootPart"))
@@ -864,12 +912,10 @@ local function runOwner()
             end
             pcall(function() RS:UnbindFromRenderStep("StandPilotCam") end)
             RS:BindToRenderStep("StandPilotCam", Enum.RenderPriority.Camera.Value + 40, pilotRenderStep)
-            setOwnerAnchored(true)
         elseif active and pilotBound then
-            setOwnerAnchored(true)
             if cam then forceCamToAlt(cam) end
         elseif not active and pilotBound then
-            pilotBound = false setExternalShiftlockSuppressed(false) lastTouchPos = nil
+            pilotBound = false setExternalShiftlockSuppressed(false) lastTouchPos = nil lastPinchDist = nil table.clear(activeTouches)
             pcall(function() RS:UnbindFromRenderStep("StandPilotCam") end)
             pcall(function() UIS.MouseBehavior = Enum.MouseBehavior.Default end)
             restoreAltParts() clearGhostFx() setOwnerAnchored(false)
@@ -881,7 +927,7 @@ local function runOwner()
     local cameraConn = RS.RenderStepped:Connect(function()
         if not alive() then cameraConn:Disconnect() setExternalShiftlockSuppressed(false) if pilotBound then pcall(function() RS:UnbindFromRenderStep("StandPilotCam") end) end pcall(function() UIS.MouseBehavior = Enum.MouseBehavior.Default end) restoreAltParts() clearGhostFx() setOwnerAnchored(false) return end
         updateCameraFocus()
-        if pilotBound then local cam = getCam() if cam then setOwnerAnchored(true) forceCamToAlt(cam) end end
+        if pilotBound then local cam = getCam() if cam then forceCamToAlt(cam) end end
         if atkDock.Visible then local anchor = lockGroup.Visible and lockGroup or g1 local lx = anchor.AbsolutePosition.X local ly = anchor.AbsolutePosition.Y + anchor.AbsoluteSize.Y + 8 atkDock.Position = UDim2.new(0, math.max(6, lx - 170), 0, ly) end
     end)
 
