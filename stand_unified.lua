@@ -6,7 +6,7 @@ repeat task.wait() until Players.LocalPlayer
 local lp = Players.LocalPlayer
 local OWNER = "Sametreyiz_W0W"
 local ALT = "TheAX660"
-local SCRIPT_VER = "2026.12.27.r52"
+local SCRIPT_VER = "2026.12.27.r53"
 local STAND_BUNDLE_ID = "151877143230027"
 
 local BASE = "https://standout-ac823-default-rtdb.europe-west1.firebasedatabase.app"
@@ -810,16 +810,7 @@ local function runOwner()
     UIS.InputChanged:Connect(function(inp, gp)
         if inp.UserInputType == Enum.UserInputType.Touch then
             activeTouches[inp] = inp.Position
-            local pts = {}
-            for _, pos in pairs(activeTouches) do pts[#pts + 1] = pos end
-            if #pts >= 2 and pilotBound and isPilotActive() then
-                local d = (pts[1] - pts[2]).Magnitude
-                if lastPinchDist then
-                    pilotZoom = math.clamp(pilotZoom - (d - lastPinchDist) * 0.04, 0.5, 45)
-                end
-                lastPinchDist = d
-                return
-            end
+            lastPinchDist = nil
         end
         if not pilotBound or not isPilotActive() then return end
         if inp.UserInputType == Enum.UserInputType.MouseWheel then
@@ -1178,7 +1169,7 @@ local function runAlt()
         if hum then
             pcall(function()
                 hum.MaxHealth = 100
-                hum.Health = 100
+                if hum.Health < 100 then hum.Health = 100 end
                 hum:SetStateEnabled(Enum.HumanoidStateType.Dead, false)
                 hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false)
                 hum:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, false)
@@ -1210,27 +1201,36 @@ local function runAlt()
         end)
     end
 
-    local altNoFallConn, altNoFallCharConn = nil, nil
+    local altNoFallConn, altNoFallCharConn, altHpConn, altDiedConn = nil, nil, nil, nil
     local fallHbConn, fallCharConn = nil, nil
 
     local function attachAltNoFall(char)
         if altNoFallConn then altNoFallConn:Disconnect() altNoFallConn = nil end
+        if altHpConn then altHpConn:Disconnect() altHpConn = nil end
+        if altDiedConn then altDiedConn:Disconnect() altDiedConn = nil end
         if not char then return end
         protectChar(char)
         local root = char:WaitForChild("HumanoidRootPart", 5)
         local hum = char:FindFirstChildOfClass("Humanoid")
         if not root then return end
         if hum then
-            hum.Died:Connect(function()
+            local function restoreLife()
                 if not alive() then return end
                 pcall(function()
                     hum:SetStateEnabled(Enum.HumanoidStateType.Dead, false)
+                    hum.MaxHealth = 100
                     hum.Health = 100
-                    root.AssemblyLinearVelocity = Vector3.zero
-                    root.AssemblyAngularVelocity = Vector3.zero
-                    if lastSafeCF then root.CFrame = lastSafeCF end
+                    if root and root.Parent and (flingMethod ~= "v3" or not flingOn) then
+                        root.AssemblyLinearVelocity = Vector3.zero
+                        root.AssemblyAngularVelocity = Vector3.zero
+                        if lastSafeCF then root.CFrame = lastSafeCF end
+                    end
                 end)
+            end
+            altHpConn = hum.HealthChanged:Connect(function(hp)
+                if hp < 100 then restoreLife() end
             end)
+            altDiedConn = hum.Died:Connect(restoreLife)
         end
         altNoFallConn = RS.Heartbeat:Connect(function()
             if not alive() or not root or not root.Parent then
@@ -1559,7 +1559,7 @@ local function runAlt()
     end
 
     local hb = RS.Heartbeat:Connect(function(dt)
-        if not alive() then hb:Disconnect() stopFling() clearOwnerLinks() if altNoFallConn then altNoFallConn:Disconnect() end if altNoFallCharConn then altNoFallCharConn:Disconnect() end if fallHbConn then fallHbConn:Disconnect() end if fallCharConn then fallCharConn:Disconnect() end return end
+        if not alive() then hb:Disconnect() stopFling() clearOwnerLinks() if altNoFallConn then altNoFallConn:Disconnect() end if altHpConn then altHpConn:Disconnect() end if altDiedConn then altDiedConn:Disconnect() end if altNoFallCharConn then altNoFallCharConn:Disconnect() end if fallHbConn then fallHbConn:Disconnect() end if fallCharConn then fallCharConn:Disconnect() end return end
         local mc = lp.Character local m = mc and mc:FindFirstChild("HumanoidRootPart") local hum = mc and mc:FindFirstChildOfClass("Humanoid")
         if not m then return end
         protectChar(mc)
