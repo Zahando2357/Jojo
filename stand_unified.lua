@@ -6,7 +6,7 @@ repeat task.wait() until Players.LocalPlayer
 local lp = Players.LocalPlayer
 local OWNER = "Sametreyiz_W0W"
 local ALT = "TheAX660"
-local SCRIPT_VER = "2026.12.27.r53"
+local SCRIPT_VER = "2026.12.27.r54"
 local STAND_BUNDLE_ID = "151877143230027"
 
 local BASE = "https://standout-ac823-default-rtdb.europe-west1.firebasedatabase.app"
@@ -1586,9 +1586,8 @@ local function runAlt()
                     stopFling()
                     v3Flip = v3Flip * -1
                     local pwr = math.clamp(tonumber(v3Power) or 10000, 0, 100000)
-                    local spn = math.clamp(tonumber(v3Spin) or 10000, 0, 100000)
                     m.AssemblyLinearVelocity = Vector3.new(pwr * v3Flip, 0, pwr * v3Flip)
-                    m.AssemblyAngularVelocity = Vector3.new(spn * v3Flip, spn * v3Flip, spn * v3Flip)
+                    m.AssemblyAngularVelocity = Vector3.zero
                     return
                 elseif flingMethod == "old" then
                     stopFling()
@@ -1650,9 +1649,8 @@ local function runAlt()
                 m.CFrame = baseCF * off
                 v3Flip = v3Flip * -1
                 local pwr = math.clamp(tonumber(v3Power) or 10000, 0, 100000)
-                local spn = math.clamp(tonumber(v3Spin) or 10000, 0, 100000)
                 m.AssemblyLinearVelocity = Vector3.new(pwr * v3Flip, 0, pwr * v3Flip)
-                m.AssemblyAngularVelocity = Vector3.new(spn * v3Flip, spn * v3Flip, spn * v3Flip)
+                m.AssemblyAngularVelocity = Vector3.zero
                 return
             elseif flingMethod == "old" then
                 stopFling()
