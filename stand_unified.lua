@@ -6,7 +6,7 @@ repeat task.wait() until Players.LocalPlayer
 local lp = Players.LocalPlayer
 local OWNER = "Sametreyiz_W0W"
 local ALT = "TheAX660"
-local SCRIPT_VER = "2026.12.27.r55"
+local SCRIPT_VER = "2026.12.27.r56"
 local STAND_BUNDLE_ID = "151877143230027"
 
 local BASE = "https://standout-ac823-default-rtdb.europe-west1.firebasedatabase.app"
@@ -1383,6 +1383,26 @@ local function runAlt()
     local function startFling() if flingEngaged then return end flingEngaged = true local hum = lp.Character and lp.Character:FindFirstChildOfClass("Humanoid") if hum then if savedAutoRotate == nil then savedAutoRotate = hum.AutoRotate end hum.AutoRotate = false pcall(function() hum:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, false) end) pcall(function() hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false) end) end applyDensity() addThrust() if not noclipConn then noclipConn = RS.Stepped:Connect(function() local c = lp.Character if not c then return end for _, p in ipairs(c:GetDescendants()) do if p:IsA("BasePart") and p.Name ~= "HumanoidRootPart" and p.CanCollide then p.CanCollide = false end end end) end end
     local function stopFling() if not flingEngaged then return end flingEngaged = false removeThrust() if noclipConn then noclipConn:Disconnect() noclipConn = nil end restoreDensity() local hum = lp.Character and lp.Character:FindFirstChildOfClass("Humanoid") if hum then if savedAutoRotate ~= nil then hum.AutoRotate = savedAutoRotate end pcall(function() hum:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, true) end) pcall(function() hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, true) end) end savedAutoRotate = nil local r = getRoot() if r then r.AssemblyLinearVelocity = Vector3.zero r.AssemblyAngularVelocity = Vector3.zero end end
 
+    local function applyV3Burst(root, basePos, lookDir)
+        v3Flip = v3Flip * -1
+        local pwr = math.clamp(tonumber(v3Power) or 10000, 0, 100000)
+        local spn = math.clamp(tonumber(v3Spin) or 10000, 0, 100000) * 0.75
+        local dir = (lookDir and lookDir.Magnitude > 0.05) and lookDir.Unit or Vector3.new(1, 0, 0)
+        root.AssemblyLinearVelocity = Vector3.new(pwr * v3Flip, pwr * 0.45 * v3Flip, pwr * v3Flip)
+        root.AssemblyAngularVelocity = Vector3.new(0, spn * v3Flip, 0)
+        pcall(function()
+            root:ApplyImpulse(dir * math.clamp(pwr * 80, 12000, 250000) + Vector3.new(0, math.clamp(pwr * 35, 6000, 120000), 0))
+        end)
+        local target = findAimbotTarget(basePos, unrestrictedFlingOn and math.huge or math.max(aimbotRange, 10))
+        if target and target:IsA("BasePart") and not target.Anchored then
+            local tDir = (target.Position - basePos)
+            tDir = tDir.Magnitude > 0.05 and tDir.Unit or dir
+            pcall(function()
+                target:ApplyImpulse(tDir * math.clamp(pwr * 140, 20000, 350000) + Vector3.new(0, 45000, 0))
+            end)
+        end
+    end
+
     local burstBusy, burstNextHit = false, 0
     local cachedNpcs, cachedParts, lastWorldScan = {}, {}, 0
     local function scanWorldTargets()
@@ -1584,11 +1604,7 @@ local function runAlt()
             if unrestrictedFlingOn and flingOn then
                 if flingMethod == "v3" then
                     stopFling()
-                    v3Flip = v3Flip * -1
-                    local pwr = math.clamp(tonumber(v3Power) or 10000, 0, 100000)
-                    local spn = math.clamp(tonumber(v3Spin) or 10000, 0, 100000) * 0.25
-                    m.AssemblyLinearVelocity = Vector3.new(pwr * v3Flip, 0, pwr * v3Flip)
-                    m.AssemblyAngularVelocity = Vector3.new(0, spn * v3Flip, 0)
+                    applyV3Burst(m, m.Position, m.CFrame.LookVector)
                     return
                 elseif flingMethod == "old" then
                     stopFling()
@@ -1648,11 +1664,7 @@ local function runAlt()
                 local dist = math.clamp(frontDistance, 1, 30)
                 local off = (mode == "barrage") and CFrame.new(0, 1.5, -(dist + 2.0)) or CFrame.new(0, 1.5, -dist)
                 m.CFrame = baseCF * off
-                v3Flip = v3Flip * -1
-                local pwr = math.clamp(tonumber(v3Power) or 10000, 0, 100000)
-                local spn = math.clamp(tonumber(v3Spin) or 10000, 0, 100000) * 0.25
-                m.AssemblyLinearVelocity = Vector3.new(pwr * v3Flip, 0, pwr * v3Flip)
-                m.AssemblyAngularVelocity = Vector3.new(0, spn * v3Flip, 0)
+                applyV3Burst(m, baseCF.Position, baseCF.LookVector)
                 return
             elseif flingMethod == "old" then
                 stopFling()
