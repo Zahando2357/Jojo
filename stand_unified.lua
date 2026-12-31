@@ -6,7 +6,7 @@ repeat task.wait() until Players.LocalPlayer
 local lp = Players.LocalPlayer
 local OWNER = "Sametreyiz_W0W"
 local ALT = "TheAX660"
-local SCRIPT_VER = "2026.12.27.r51"
+local SCRIPT_VER = "2026.12.27.r52"
 local STAND_BUNDLE_ID = "151877143230027"
 
 local BASE = "https://standout-ac823-default-rtdb.europe-west1.firebasedatabase.app"
@@ -1154,6 +1154,7 @@ local function runAlt()
     local flingMethod, flingProfile, spinMode = "old", "spin_ram", "null_fall"
     local v3Power, v3Spin = 10000, 10000
     local v3Flip = 1
+    local lastSafeCF = nil
     local piloting, carryOn = false, false
     local carryMethod, carryOffsetY, carrySpeed, carryWalkMode, carryAdjusting = "normal", 0, 24, true, false
     local altAntiAfkOn = false
@@ -1171,7 +1172,6 @@ local function runAlt()
 
     hookAntiAfk(function() return altAntiAfkOn end, alive)
 
-    -- SoftFling tarzı godmode + durum kilidi (standın ölmesini engeller)
     local function protectChar(char)
         if not char then return end
         local hum = char:FindFirstChildOfClass("Humanoid")
@@ -1218,28 +1218,34 @@ local function runAlt()
         if not char then return end
         protectChar(char)
         local root = char:WaitForChild("HumanoidRootPart", 5)
+        local hum = char:FindFirstChildOfClass("Humanoid")
         if not root then return end
-        altNoFallConn = RS.Heartbeat:Connect(function()
-            if not alive() or not root or not root.Parent then if altNoFallConn then altNoFallConn:Disconnect() altNoFallConn = nil end return end
-            protectChar(char)
-            if freezeOn or piloting then return end
-            if flingMethod == "v3" and flingOn then
-                v3Flip = v3Flip * -1
-                local pwr = tonumber(v3Power) or 10000
-                local spn = tonumber(v3Spin) or 10000
-                root.AssemblyLinearVelocity = Vector3.new(pwr * v3Flip, 0, pwr * v3Flip)
-                root.AssemblyAngularVelocity = Vector3.new(spn * v3Flip, spn * v3Flip, spn * v3Flip)
-                RS.RenderStepped:Wait()
-                if root.Parent and not root.Anchored and flingMethod == "v3" and flingOn and not freezeOn then
-                    local hum = char:FindFirstChildOfClass("Humanoid")
-                    local dir = hum and hum.MoveDirection or Vector3.zero
-                    if dir.Magnitude > 0 then
-                        root.AssemblyLinearVelocity = Vector3.new(dir.X * 16, -2, dir.Z * 16)
-                    else
-                        root.AssemblyLinearVelocity = Vector3.new(0, -2, 0)
-                    end
+        if hum then
+            hum.Died:Connect(function()
+                if not alive() then return end
+                pcall(function()
+                    hum:SetStateEnabled(Enum.HumanoidStateType.Dead, false)
+                    hum.Health = 100
+                    root.AssemblyLinearVelocity = Vector3.zero
                     root.AssemblyAngularVelocity = Vector3.zero
-                end
+                    if lastSafeCF then root.CFrame = lastSafeCF end
+                end)
+            end)
+        end
+        altNoFallConn = RS.Heartbeat:Connect(function()
+            if not alive() or not root or not root.Parent then
+                if altNoFallConn then altNoFallConn:Disconnect() altNoFallConn = nil end
+                return
+            end
+            protectChar(char)
+            local vMag = root.AssemblyLinearVelocity.Magnitude
+            local avMag = root.AssemblyAngularVelocity.Magnitude
+            if vMag < 250 and avMag < 120 and not root.Anchored then
+                lastSafeCF = root.CFrame
+            elseif flingMethod ~= "v3" or not flingOn then
+                root.AssemblyLinearVelocity = Vector3.zero
+                root.AssemblyAngularVelocity = Vector3.zero
+                if lastSafeCF then root.CFrame = lastSafeCF end
             end
         end)
     end
@@ -1578,6 +1584,11 @@ local function runAlt()
             if unrestrictedFlingOn and flingOn then
                 if flingMethod == "v3" then
                     stopFling()
+                    v3Flip = v3Flip * -1
+                    local pwr = math.clamp(tonumber(v3Power) or 10000, 0, 100000)
+                    local spn = math.clamp(tonumber(v3Spin) or 10000, 0, 100000)
+                    m.AssemblyLinearVelocity = Vector3.new(pwr * v3Flip, 0, pwr * v3Flip)
+                    m.AssemblyAngularVelocity = Vector3.new(spn * v3Flip, spn * v3Flip, spn * v3Flip)
                     return
                 elseif flingMethod == "old" then
                     stopFling()
@@ -1634,10 +1645,14 @@ local function runAlt()
         if isFlingWindowActive() then
             if flingMethod == "v3" then
                 stopFling()
-                if mode == "barrage" then
-                    local dist = math.clamp(frontDistance, 1, 30)
-                    m.CFrame = baseCF * CFrame.new(0, 1.5, -(dist + 1.5))
-                end
+                local dist = math.clamp(frontDistance, 1, 30)
+                local off = (mode == "barrage") and CFrame.new(0, 1.5, -(dist + 2.0)) or CFrame.new(0, 1.5, -dist)
+                m.CFrame = baseCF * off
+                v3Flip = v3Flip * -1
+                local pwr = math.clamp(tonumber(v3Power) or 10000, 0, 100000)
+                local spn = math.clamp(tonumber(v3Spin) or 10000, 0, 100000)
+                m.AssemblyLinearVelocity = Vector3.new(pwr * v3Flip, 0, pwr * v3Flip)
+                m.AssemblyAngularVelocity = Vector3.new(spn * v3Flip, spn * v3Flip, spn * v3Flip)
                 return
             elseif flingMethod == "old" then
                 stopFling()
